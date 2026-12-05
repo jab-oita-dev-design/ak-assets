@@ -293,10 +293,10 @@ function renderList() {
   var items = sortItems(baseItems(v).filter(function (i) { return matchQ(i, S.q); }));
   var h = mobileNav();
   var sortSel = '<select id="sort" class="inp" aria-label="並び替え">' +
-    [['added', '追加日が新しい順'], ['end', '配信終了が近い順'], ['release', '発売日が新しい順'], ['title', 'タイトル順']].map(function (o) {
+    [['added', '追加日が新しい順'], ['end', '配信終了が近い順'], ['release', '発売日が新しい順'], ['title', 'タイトル順']].map(function (o) { return window.innerWidth < 900 ? [o[0], o[1].replace('が新しい順', '順').replace('が近い順', '順')] : o; }).map(function (o) {
       return '<option value="' + o[0] + '"' + (S.sort === o[0] ? ' selected' : '') + '>' + o[1] + '</option>';
     }).join('') + '</select>';
-  h += topBar(viewTitle(), 'タイトル・出演者・品番で検索', '<button class="btn' + (S.selMode ? ' pri' : '') + '" data-act="selmode">' + (S.selMode ? '選択を終える' : 'まとめて登録') + '</button><button class="btn" data-act="random">' + ICON.dice + '今日の1本</button>' + sortSel);
+  h += topBar(viewTitle(), window.innerWidth < 900 ? 'タイトル・出演者で検索' : 'タイトル・出演者・品番で検索', '<button class="btn' + (S.selMode ? ' pri' : '') + '" data-act="selmode">' + (S.selMode ? '選択を終える' : 'まとめて登録') + '</button><button class="btn" data-act="random">' + ICON.dice + '今日の1本</button>' + sortSel);
   S.visibleIds = items.slice(0, S.limit || 120).map(function (x) { return x.id; });
 
   if (v.t === 'performer') {
