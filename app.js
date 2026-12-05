@@ -572,6 +572,13 @@ function addActress(id, name) {
   update(id, { actresses: joinNames(cur) });
 }
 
+// FANZAの購入済みページをタイトルで検索するURL（len=0なら全文、それ以外は先頭のlen文字）
+function fanzaSearchUrl(title, len) {
+  var t = String(title || '').replace(/(…|\.\.\.)+$/, '').replace(/\s+/g, ' ').trim();
+  if (len) t = t.slice(0, len); else t = t.slice(0, 200);
+  return 'https://video.dmm.co.jp/mylibrary/?key=' + encodeURIComponent(t);
+}
+
 /* ===== 詳細 ===== */
 function openDetail(id) { S.detailId = id; renderDetail(); }
 function closeModal() { S.detailId = null; S.modal = null; $('modal').innerHTML = ''; }
@@ -601,6 +608,7 @@ function renderDetail() {
     '<button class="close" data-act="close" aria-label="閉じる">' + ICON.close + '</button><div class="dwrap">' +
     '<div class="dleft"><div class="dthumb thumb' + (S.blur ? '' : '') + '" style="background:' + tone(i.id) + '">' + (i.thumb ? '<img src="' + esc(i.thumb) + '" alt="" referrerpolicy="no-referrer">' : '') + '<span class="badge-tl">' + svcBadge(i.service) + '</span></div>' +
     '<button class="btn pri play" data-act="play" data-id="' + esc(i.id) + '">' + ICON.play + svcName(i.service) + 'で再生する</button>' +
+    (i.service === 'FANZA' ? '<button class="linkbtn" data-act="playshort" data-id="' + esc(i.id) + '">見つからないときは、短いタイトルで検索</button>' : '') +
     '<dl>' + info + '</dl></div>' +
     '<div class="dright"><div class="opts">' + badges + '</div>' +
     '<h2 style="margin:0;font-size:21px;line-height:1.45;padding-right:44px">' + esc(i.title || '(タイトル不明)') + '</h2>' +
@@ -765,8 +773,13 @@ document.addEventListener('click', function (e) {
     case 'play':
       var p = getItem(id);
       // FANZAは購入済みページをタイトルで絞り込んで開く（作品を1回タップすると再生画面が出ます）
-      if (p.service === 'FANZA') openUrl('https://video.dmm.co.jp/mylibrary/?key=' + encodeURIComponent(String(p.title || '').slice(0, 50)));
+      // タイトル全文で検索するので、シリーズものでも1本に絞り込めます
+      if (p.service === 'FANZA') openUrl(fanzaSearchUrl(p.title, 0));
       else openUrl(p.url);
+      break;
+    case 'playshort':
+      var ps = getItem(id);
+      openUrl(fanzaSearchUrl(ps.title, 30));
       break;
     case 'selmode': S.selMode = !S.selMode; S.sel = {}; render(); break;
     case 'selall': (S.visibleIds || []).forEach(function (x) { S.sel[x] = 1; }); render(); break;
