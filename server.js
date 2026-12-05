@@ -1,0 +1,575 @@
+/**
+ * エンジェルキッス ライブラリ本体（全員共通）
+ * ここを直して保存するだけで、全員のアプリに反映されます。
+ * 各スプレッドシート側には「各シート用コード」だけを置きます。
+ */
+var CTX_ = {};
+function use_(ctx) { CTX_ = ctx || {}; }
+// 呼び出し元（各スプレッドシート）の設定・シート・ロックを使う
+function P_() { return CTX_.props || PropertiesService.getScriptProperties(); }
+function L_() { return CTX_.lock || LockService.getScriptLock(); }
+function C_() { return CTX_.cache || CacheService.getScriptCache(); }
+function S_() { return CTX_.ss || SpreadsheetApp.getActiveSpreadsheet(); }
+
+/**
+ * エンジェルキッス（FANZA・U-NEXT 動画ライブラリ）
+ * Google Apps Script のサーバー側プログラムです。
+ * スプレッドシートの「拡張機能 > Apps Script」に貼り付けて使います。
+ * 画面（app.jab-oita.com/ak/）からの読み書きと、ショートカットからの取り込みを受け付けます。
+ */
+
+/* ============ 設定（必要なら書き換えてください） ============ */
+
+// 「〇〇で探す」ボタンで開く検索ページ。{q} に検索ワードが入ります。
+// ※U-NEXT（H-NEXT）の検索URLは、うまく開けない場合にここを書き換えてください。
+const SEARCH_URLS = {
+  fanza: 'https://www.dmm.co.jp/search/=/searchstr={q}/',
+  unext: 'https://video.hnext.jp/freeword?query={q}',
+  wiki: 'https://seesaawiki.jp/w/sougouwiki/search?keywords={q}'
+};
+
+// 1回の取り込みで、DMMのAPIから出演者を取得する最大件数
+const ENRICH_LIMIT = 40;
+
+/* ============ ここから下は基本的に触らなくて大丈夫です ============ */
+
+const SHEET_NAME = 'items';
+const COLS = ['id', 'service', 'cid', 'title', 'url', 'thumb', 'lists', 'addedAt', 'updatedAt',
+  'actresses', 'maker', 'series', 'releaseDate', 'endDate', 'watched', 'appFav', 'tags', 'memo',
+  'seriesManual', 'enriched', 'deleted'];
+const EDITABLE = ['watched', 'appFav', 'tags', 'memo', 'seriesManual', 'actresses'];
+
+const LIST_LABELS = {
+  'FANZA 購入済み': ['FANZA', 'bought'],
+  'FANZA マイリスト': ['FANZA', 'mylist'],
+  'FANZA お気に入り': ['FANZA', 'fav'],
+  'U-NEXT 購入済み': ['UNEXT', 'bought'],
+  'U-NEXT マイリスト': ['UNEXT', 'mylist']
+};
+
+/** 最初に1回だけ実行してください（合言葉とPINを作ります） */
+function setup(ctx) {
+  use_(ctx);
+  const props = P_();
+  if (!props.getProperty('TOKEN')) {
+    props.setProperty('TOKEN', Utilities.getUuid().replace(/-/g, ''));
+  }
+  if (!props.getProperty('PIN')) props.setProperty('PIN', '0000');
+  getSheet_();
+  Logger.log('取り込み用の合言葉（ショートカットに貼り付けます）： ' + props.getProperty('TOKEN'));
+  Logger.log('最初のPIN： ' + props.getProperty('PIN') + '（アプリの設定画面で変更してください）');
+}
+
+/** 出演者が未取得のFANZA作品をまとめて取得します（エディタから実行してもOK） */
+function enrichAll(ctx) {
+  use_(ctx);
+  const n = enrichMissing_();
+  Logger.log(n + '件の作品情報を取得しました');
+}
+
+/* ---------- このURLを直接開いたとき ---------- */
+function handleGet(e, ctx) {
+  return HtmlService.createHtmlOutput(
+    '<p style="font-family:sans-serif;padding:24px">このURLはエンジェルキッスのデータ用です。アプリは app.jab-oita.com の各自のアドレスから開いてください。</p>'
+  ).setTitle('エンジェルキッス');
+}
+
+/* ---------- アプリ画面からの読み書き ---------- */
+function api_(body) {
+  const pin = body.pin;
+  switch (body.action) {
+    case 'getAll': return apiGetAll(pin);
+    case 'update': return apiUpdate(pin, body.id, body.patch || {});
+    case 'togglePerformer': return apiTogglePerformer(pin, body.name);
+    case 'changePin': return apiChangePin(pin, body.newPin);
+    case 'enrich': return apiEnrichMissing(pin);
+    case 'delete': return apiDelete(pin, body.id);
+    case 'bulkAddActress': return apiBulkAddActress(pin, body.ids, body.names);
+    case 'setFolderMap': return apiSetFolderMap(pin, body.map);
+    case 'setFace': return apiSetFace(pin, body.name, body.id);
+    default: return { ok: false, error: '不明な操作です' };
+  }
+}
+
+function json_(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+}
+
+/* ---------- ショートカットからの取り込み ---------- */
+function handlePost(e, ctx) {
+  use_(ctx);
+  let body;
+  try {
+    body = JSON.parse(e.postData.contents);
+  } catch (err) {
+    return text_('エラー：送られてきたデータを読み取れませんでした。');
+  }
+  // アプリ画面からの読み書き（ショートカットからの取り込みとは別）
+  if (body && body.action) {
+    try {
+      return json_(api_(body));
+    } catch (err) {
+      return json_({ ok: false, error: 'サーバーでエラーが起きました：' + err.message });
+    }
+  }
+  const props = P_();
+  if (!body.token || String(body.token).trim() !== props.getProperty('TOKEN')) {
+    return text_('エラー：合言葉（TOKEN）が違います。ショートカットの設定を確認してください。');
+  }
+  const target = LIST_LABELS[String(body.list || '').trim()];
+  if (!target) return text_('エラー：取り込み先の選択が読み取れませんでした。');
+
+  let data = body.items;
+  if (typeof data === 'string') {
+    try { data = JSON.parse(data); } catch (err) {
+      return text_('エラー：ページの読み取り結果を受け取れませんでした。');
+    }
+  }
+  if (data && data.error) return text_('エラー：' + data.error);
+  const items = Array.isArray(data) ? data : (data && data.items) || [];
+  if (!items.length) {
+    return text_('作品が見つかりませんでした。一覧ページを開いた状態で、もう一度お試しください。');
+  }
+
+  // FANZAのマイリストは、フォルダ名をタグとして付ける
+  const listTag = (target[0] === 'FANZA' && target[1] === 'mylist' && data && data.listName) ? clip_(data.listName, 30).trim() : '';
+  const res = importItems_(target[0], target[1], items, listTag);
+  props.setProperty('LAST_IMPORT', new Date().toISOString());
+
+  let msg = res.total + '件を取り込みました（新しく追加 ' + res.added + '件・更新 ' + res.updated + '件）';
+  if (listTag) msg += '\nタグ「' + listTag + '」を付けました。';
+  if (res.skipped) msg += '\n別のサービスの作品 ' + res.skipped + '件は除外しました。';
+  if (data && data.note) msg += '\n（読み取り：' + String(data.note).slice(0, 200) + '）';
+  if (data && data.partial) {
+    msg += '\n※時間内に最後まで読み込めませんでした。ページを閉じずに、もう一度ショートカットを実行すると続きから取り込みます。';
+  }
+  if (res.enrich.tried) {
+    msg += '\n出演者の自動取得：' + res.enrich.found + '件で取得';
+    if (res.enrich.tried - res.enrich.found > 0) {
+      msg += '（' + (res.enrich.tried - res.enrich.found) + '件は記載なし）';
+    }
+  } else if (target[0] === 'FANZA' && !hasDmmKeys_()) {
+    msg += '\n※DMMのAPIを設定すると出演者を自動で取得できます。';
+  }
+  return text_(msg);
+}
+
+function importItems_(service, flag, items, tag) {
+  const lock = L_();
+  lock.waitLock(30000);
+  try {
+    const sheet = getSheet_();
+    const rows = readRows_(sheet);
+    const index = {};
+    const byTitle = {};
+    rows.forEach(function (r, i) {
+      index[r.id] = i;
+      if (r.title) byTitle[r.service + '|' + r.title] = i;
+    });
+    const now = new Date().toISOString();
+    const res = { total: 0, added: 0, updated: 0, skipped: 0, newIds: [] };
+    const seen = {};
+
+    items.forEach(function (it) {
+      if (!it || !it.cid) return;
+      if (it.service && it.service !== service) { res.skipped++; return; }
+      let id = service + ':' + String(it.cid).trim();
+      // 読み取り方が変わって番号が違っても、同じタイトルの作品は同じ作品として扱う
+      if (service === 'FANZA' && index[id] === undefined && it.title && byTitle[service + '|' + clip_(it.title, 300)] !== undefined) {
+        id = rows[byTitle[service + '|' + clip_(it.title, 300)]].id;
+      }
+      if (seen[id]) return;
+      seen[id] = true;
+      res.total++;
+
+      const flags = (flag !== 'bought' && service === 'FANZA') ? [flag, 'bought'] : [flag];
+      if (index[id] === undefined) {
+        const r = blankRow_();
+        r.id = id;
+        r.service = service;
+        r.cid = String(it.cid).trim();
+        r.title = clip_(it.title, 300);
+        r.url = clip_(it.url, 500);
+        r.thumb = clip_(it.thumb, 500);
+        r.lists = flags.join(',');
+        r.addedAt = now;
+        r.updatedAt = now;
+        r.endDate = clip_(it.endDate, 10);
+        if (tag) r.tags = tag;
+        rows.push(r);
+        index[id] = rows.length - 1;
+        if (r.title) byTitle[service + '|' + r.title] = rows.length - 1;
+        res.added++;
+        res.newIds.push(id);
+      } else {
+        const r = rows[index[id]];
+        if (r.deleted === '1') { res.total--; return; } // 削除した作品は取り込み直さない
+        let changed = false;
+        const lists = splitList_(r.lists);
+        flags.forEach(function (f) {
+          if (lists.indexOf(f) < 0) { lists.push(f); changed = true; }
+        });
+        r.lists = lists.join(',');
+        if (!r.title && it.title) { r.title = clip_(it.title, 300); changed = true; }
+        if (it.thumb && !r.thumb) { r.thumb = clip_(it.thumb, 500); changed = true; }
+        if (it.url && !r.url) { r.url = clip_(it.url, 500); changed = true; }
+        if (it.endDate && it.endDate !== r.endDate) { r.endDate = clip_(it.endDate, 10); changed = true; }
+        if (tag) {
+          const tags = String(r.tags || '').split('、').map(function (x) { return x.trim(); }).filter(String);
+          if (tags.indexOf(tag) < 0) { tags.push(tag); r.tags = tags.join('、'); changed = true; }
+        }
+        if (changed) { r.updatedAt = now; res.updated++; }
+      }
+    });
+
+    res.enrich = { tried: 0, found: 0 };
+    if (service === 'FANZA' && hasDmmKeys_()) {
+      res.newIds.slice(0, ENRICH_LIMIT).forEach(function (id) {
+        const r = rows[index[id]];
+        res.enrich.tried++;
+        if (enrichRow_(r) && r.actresses) res.enrich.found++;
+      });
+    }
+    applyFolderMap_(rows, jsonProp_('FOLDER_MAP'));
+    writeRows_(sheet, rows);
+    return res;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/* ---------- DMM（FANZA）の公式APIで作品情報を取得 ---------- */
+function hasDmmKeys_() {
+  const p = P_();
+  return !!(p.getProperty('DMM_API_ID') && p.getProperty('DMM_AFFILIATE_ID'));
+}
+
+function enrichRow_(r) {
+  if (r.service !== 'FANZA' || !hasDmmKeys_()) return false;
+  const p = P_();
+  // 作品番号が分かっている場合は番号で、分からない場合（新しい購入済みページ）はタイトルで探す
+  const byTitle = /^(cr|t)-/.test(r.cid);
+  if (byTitle && !r.title) return false;
+  const url = 'https://api.dmm.com/affiliate/v3/ItemList?api_id=' + encodeURIComponent(p.getProperty('DMM_API_ID')) +
+    '&affiliate_id=' + encodeURIComponent(p.getProperty('DMM_AFFILIATE_ID')) +
+    '&site=FANZA&output=json' +
+    (byTitle ? '&hits=5&keyword=' + encodeURIComponent(r.title.slice(0, 60)) : '&hits=1&cid=' + encodeURIComponent(r.cid));
+  try {
+    const resp = UrlFetchApp.fetch(url, { muteHttpExceptions: true });
+    if (resp.getResponseCode() !== 200) return false;
+    const json = JSON.parse(resp.getContentText());
+    const items = (json.result && json.result.items) || [];
+    let item = items[0];
+    if (byTitle) {
+      const norm = function (t) { return String(t || '').replace(/[\s　【】\[\]（）()!！?？・…]/g, '').toLowerCase(); };
+      const mine = norm(r.title);
+      item = items.filter(function (it) {
+        const t = norm(it.title);
+        return t && (t === mine || t.indexOf(mine) === 0 || mine.indexOf(t) === 0);
+      })[0];
+    }
+    if (!item) { r.enriched = 'none'; return false; }
+    if (byTitle && item.content_id) r.cid = item.content_id;
+    if (byTitle && item.URL) r.url = item.URL;
+    const info = item.iteminfo || {};
+    const names = function (arr) { return (arr || []).map(function (a) { return a.name; }).join('、'); };
+    if (!r.actresses) r.actresses = names(info.actress);
+    r.maker = names(info.maker);
+    r.series = names(info.series);
+    if (item.date) r.releaseDate = String(item.date).slice(0, 10);
+    if (!r.title && item.title) r.title = item.title;
+    if (item.imageURL && item.imageURL.large) r.thumb = item.imageURL.large;
+    if (item.URL && !r.url) r.url = item.URL;
+    r.enriched = '1';
+    r.updatedAt = new Date().toISOString();
+    return true;
+  } catch (err) {
+    return false;
+  }
+}
+
+function enrichMissing_() {
+  if (!hasDmmKeys_()) return -1;
+  const lock = L_();
+  lock.waitLock(30000);
+  try {
+    const sheet = getSheet_();
+    const rows = readRows_(sheet);
+    let n = 0;
+    rows.forEach(function (r) {
+      if (n >= ENRICH_LIMIT) return;
+      if (r.service === 'FANZA' && !r.enriched) {
+        enrichRow_(r);
+        n++;
+      }
+    });
+    writeRows_(sheet, rows);
+    return n;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/* ---------- 画面から呼ばれる機能（すべてPINが必要） ---------- */
+function apiGetAll(pin) {
+  const ng = checkPin_(pin);
+  if (ng) return ng;
+  const props = P_();
+  const rows = readRows_(getSheet_());
+  return {
+    ok: true,
+    items: rows.filter(function (r) { return r.deleted !== '1'; }).map(toClient_),
+    favPerformers: JSON.parse(props.getProperty('FAV_PERFORMERS') || '[]'),
+    folderMap: jsonProp_('FOLDER_MAP'),
+    faces: jsonProp_('PERF_FACES'),
+    lastImport: props.getProperty('LAST_IMPORT') || '',
+    hasDmm: hasDmmKeys_(),
+    searchUrls: SEARCH_URLS
+  };
+}
+
+function apiUpdate(pin, id, patch) {
+  const ng = checkPin_(pin);
+  if (ng) return ng;
+  const lock = L_();
+  lock.waitLock(30000);
+  try {
+    const sheet = getSheet_();
+    const rows = readRows_(sheet);
+    const i = rows.findIndex(function (r) { return r.id === id; });
+    if (i < 0) return { ok: false, error: '作品が見つかりません' };
+    EDITABLE.forEach(function (k) {
+      if (patch && Object.prototype.hasOwnProperty.call(patch, k)) {
+        let v = patch[k];
+        if (k === 'watched' || k === 'appFav') v = v ? '1' : '';
+        rows[i][k] = clip_(v, 2000);
+      }
+    });
+    rows[i].updatedAt = new Date().toISOString();
+    writeRow_(sheet, i, rows[i]);
+    return { ok: true, item: toClient_(rows[i]) };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function apiDelete(pin, id) {
+  const ng = checkPin_(pin);
+  if (ng) return ng;
+  const lock = L_();
+  lock.waitLock(30000);
+  try {
+    const sheet = getSheet_();
+    const rows = readRows_(sheet);
+    const i = rows.findIndex(function (r) { return r.id === id; });
+    if (i < 0) return { ok: false, error: '作品が見つかりません' };
+    // 行は残して「削除済み」の印を付ける（次の取り込みで復活しないように）
+    rows[i].deleted = '1';
+    rows[i].updatedAt = new Date().toISOString();
+    writeRow_(sheet, i, rows[i]);
+    return { ok: true };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function apiBulkAddActress(pin, ids, names) {
+  const ng = checkPin_(pin);
+  if (ng) return ng;
+  if (!Array.isArray(ids) || !Array.isArray(names) || !ids.length || !names.length) return { ok: false, error: '作品か出演者が選ばれていません' };
+  const lock = L_();
+  lock.waitLock(30000);
+  try {
+    const sheet = getSheet_();
+    const rows = readRows_(sheet);
+    const want = {};
+    ids.forEach(function (id) { want[id] = true; });
+    const clean = names.map(function (n) { return String(n).trim().slice(0, 100); }).filter(String);
+    let n = 0;
+    const now = new Date().toISOString();
+    rows.forEach(function (r) {
+      if (!want[r.id]) return;
+      const cur = String(r.actresses || '').split(/[、,]/).map(function (x) { return x.trim(); }).filter(String);
+      let changed = false;
+      clean.forEach(function (name) { if (cur.indexOf(name) < 0) { cur.push(name); changed = true; } });
+      if (changed) { r.actresses = cur.join('、'); r.updatedAt = now; n++; }
+    });
+    writeRows_(sheet, rows);
+    return { ok: true, updated: n };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/* ---------- マイリストのフォルダ名を出演者・シリーズとして使う ---------- */
+function jsonProp_(key) {
+  try { return JSON.parse(P_().getProperty(key) || '{}') || {}; } catch (e) { return {}; }
+}
+// フォルダ（タグ）の振り分け設定を、作品に反映する。戻り値は変わった作品数
+function applyFolderMap_(rows, map) {
+  if (!map || !Object.keys(map).length) return 0;
+  const now = new Date().toISOString();
+  let n = 0;
+  rows.forEach(function (r) {
+    if (r.deleted === '1' || !r.tags) return;
+    let changed = false;
+    String(r.tags).split('、').map(function (x) { return x.trim(); }).filter(String).forEach(function (t) {
+      const m = map[t];
+      if (!m || (m.type !== 'performer' && m.type !== 'series')) return;
+      const name = String(m.name || t).trim();
+      if (!name) return;
+      if (m.type === 'performer') {
+        const cur = String(r.actresses || '').split(/[、,]/).map(function (x) { return x.trim(); }).filter(String);
+        if (cur.indexOf(name) < 0) { cur.push(name); r.actresses = cur.join('、'); changed = true; }
+      } else if (!r.seriesManual) {
+        r.seriesManual = name; changed = true;
+      }
+    });
+    if (changed) { r.updatedAt = now; n++; }
+  });
+  return n;
+}
+function apiSetFolderMap(pin, map) {
+  const ng = checkPin_(pin);
+  if (ng) return ng;
+  if (!map || typeof map !== 'object') return { ok: false, error: '設定が正しくありません' };
+  const clean = {};
+  Object.keys(map).slice(0, 300).forEach(function (k) {
+    const m = map[k] || {};
+    if (m.type !== 'performer' && m.type !== 'series') return;
+    clean[String(k).slice(0, 100)] = { type: m.type, name: String(m.name || '').trim().slice(0, 100) };
+  });
+  const lock = L_();
+  lock.waitLock(30000);
+  try {
+    P_().setProperty('FOLDER_MAP', JSON.stringify(clean));
+    const sheet = getSheet_();
+    const rows = readRows_(sheet);
+    const n = applyFolderMap_(rows, clean);
+    if (n) writeRows_(sheet, rows);
+    return { ok: true, applied: n, folderMap: clean };
+  } finally {
+    lock.releaseLock();
+  }
+}
+// 出演者の顔写真に使う作品を保存（idが空なら自動に戻す）
+function apiSetFace(pin, name, id) {
+  const ng = checkPin_(pin);
+  if (ng) return ng;
+  name = String(name || '').trim().slice(0, 100);
+  if (!name) return { ok: false, error: '出演者名がありません' };
+  const faces = jsonProp_('PERF_FACES');
+  if (id) faces[name] = String(id).slice(0, 200); else delete faces[name];
+  P_().setProperty('PERF_FACES', JSON.stringify(faces));
+  return { ok: true, faces: faces };
+}
+
+function apiTogglePerformer(pin, name) {
+  const ng = checkPin_(pin);
+  if (ng) return ng;
+  const props = P_();
+  const list = JSON.parse(props.getProperty('FAV_PERFORMERS') || '[]');
+  const i = list.indexOf(name);
+  if (i >= 0) list.splice(i, 1); else list.push(String(name).slice(0, 100));
+  props.setProperty('FAV_PERFORMERS', JSON.stringify(list));
+  return { ok: true, favPerformers: list };
+}
+
+function apiChangePin(pin, newPin) {
+  const ng = checkPin_(pin);
+  if (ng) return ng;
+  if (!/^\d{4,8}$/.test(String(newPin))) return { ok: false, error: 'PINは4〜8桁の数字にしてください' };
+  P_().setProperty('PIN', String(newPin));
+  return { ok: true };
+}
+
+function apiEnrichMissing(pin) {
+  const ng = checkPin_(pin);
+  if (ng) return ng;
+  const n = enrichMissing_();
+  if (n < 0) return { ok: false, error: 'DMMのAPI ID・アフィリエイトIDが設定されていません' };
+  return apiGetAll(pin);
+}
+
+function checkPin_(pin) {
+  const cache = C_();
+  const fails = Number(cache.get('PIN_FAILS') || 0);
+  if (fails >= 10) return { ok: false, error: 'LOCKED' };
+  const real = P_().getProperty('PIN');
+  if (!real || String(pin) !== real) {
+    cache.put('PIN_FAILS', String(fails + 1), 600);
+    return { ok: false, error: 'PIN' };
+  }
+  return null;
+}
+
+/* ---------- スプレッドシートの読み書き ---------- */
+function getSheet_() {
+  const ss = S_();
+  let sheet = ss.getSheetByName(SHEET_NAME);
+  if (!sheet) {
+    sheet = ss.insertSheet(SHEET_NAME);
+    sheet.getRange(1, 1, 1, COLS.length).setValues([COLS]).setFontWeight('bold');
+    sheet.setFrozenRows(1);
+  } else if (sheet.getLastColumn() < COLS.length) {
+    // 列が増えたときは見出しを付け足す
+    sheet.getRange(1, 1, 1, COLS.length).setValues([COLS]).setFontWeight('bold');
+  }
+  return sheet;
+}
+
+function readRows_(sheet) {
+  const last = sheet.getLastRow();
+  if (last < 2) return [];
+  const values = sheet.getRange(2, 1, last - 1, COLS.length).getValues();
+  return values.filter(function (v) { return v[0]; }).map(function (v) {
+    const r = {};
+    COLS.forEach(function (c, i) {
+      const x = v[i];
+      r[c] = (x instanceof Date) ? Utilities.formatDate(x, 'Asia/Tokyo', 'yyyy-MM-dd') : String(x === null ? '' : x);
+    });
+    return r;
+  });
+}
+
+function writeRows_(sheet, rows) {
+  if (!rows.length) return;
+  const values = rows.map(function (r) { return COLS.map(function (c) { return r[c] || ''; }); });
+  const range = sheet.getRange(2, 1, values.length, COLS.length);
+  range.setNumberFormat('@');
+  range.setValues(values);
+}
+
+function writeRow_(sheet, i, r) {
+  const range = sheet.getRange(i + 2, 1, 1, COLS.length);
+  range.setNumberFormat('@');
+  range.setValues([COLS.map(function (c) { return r[c] || ''; })]);
+}
+
+function blankRow_() {
+  const r = {};
+  COLS.forEach(function (c) { r[c] = ''; });
+  return r;
+}
+
+function toClient_(r) {
+  return {
+    id: r.id, service: r.service, cid: r.cid, title: r.title, url: r.url, thumb: r.thumb,
+    lists: splitList_(r.lists), addedAt: r.addedAt, actresses: r.actresses, maker: r.maker,
+    series: r.series, releaseDate: r.releaseDate, endDate: r.endDate,
+    watched: r.watched === '1', appFav: r.appFav === '1', tags: r.tags, memo: r.memo,
+    seriesManual: r.seriesManual
+  };
+}
+
+function splitList_(s) {
+  return String(s || '').split(',').map(function (x) { return x.trim(); }).filter(String);
+}
+
+function clip_(v, n) {
+  return String(v === undefined || v === null ? '' : v).slice(0, n);
+}
+
+function text_(s) {
+  return ContentService.createTextOutput(s).setMimeType(ContentService.MimeType.TEXT);
+}
