@@ -39,7 +39,8 @@ var ACTIONS = {
   apiDelete: ['delete', ['pin', 'id']],
   apiBulkAddActress: ['bulkAddActress', ['pin', 'ids', 'names']],
   apiSetFolderMap: ['setFolderMap', ['pin', 'map']],
-  apiSetFace: ['setFace', ['pin', 'name', 'id']]
+  apiSetFace: ['setFace', ['pin', 'name', 'id']],
+  apiWikiCheck: ['wikiCheck', ['pin', 'names']]
 };
 function call(fn) {
   var args = Array.prototype.slice.call(arguments, 1);
@@ -579,6 +580,52 @@ function fanzaSearchUrl(title, len) {
   return 'https://video.dmm.co.jp/mylibrary/?key=' + encodeURIComponent(t);
 }
 
+/* ===== wiki（sougouwiki）で調べる ===== */
+var WIKI = 'https://seesaawiki.jp/w/sougouwiki/';
+S.wikiOk = {};
+try { S.wikiOk = JSON.parse(LS.get('wikiOk', '{}')) || {}; } catch (e) {}
+// wikiは古い文字の方式（EUC-JP）なので、その方式に変換してURLに入れる
+var EUC_ = null;
+function eucMap() {
+  if (EUC_) return EUC_;
+  EUC_ = {};
+  try {
+    var dec = new TextDecoder('euc-jp');
+    for (var a = 0xA1; a <= 0xFE; a++) for (var b = 0xA1; b <= 0xFE; b++) {
+      var ch = dec.decode(new Uint8Array([a, b]));
+      if (ch.length === 1 && ch !== '\uFFFD' && !EUC_[ch]) EUC_[ch] = '%' + a.toString(16).toUpperCase() + '%' + b.toString(16).toUpperCase();
+    }
+    for (var k = 0xA1; k <= 0xDF; k++) { var hk = dec.decode(new Uint8Array([0x8E, k])); if (hk.length === 1 && !EUC_[hk]) EUC_[hk] = '%8E%' + k.toString(16).toUpperCase(); }
+  } catch (e) {}
+  return EUC_;
+}
+function eucjp(str) {
+  var m = eucMap(), out = '';
+  Array.from(String(str || '')).forEach(function (c) {
+    if (c.charCodeAt(0) < 128) out += c === ' ' ? '+' : encodeURIComponent(c);
+    else if (m[c]) out += m[c];
+    else if (m[c.normalize('NFKC')]) out += m[c.normalize('NFKC')];
+    else out += '+'; // wikiで使えない文字（絵文字など）は区切りにする
+  });
+  return out;
+}
+// タイトル検索用：【】などのカッコ部分を除いて、前半20文字くらい
+function wikiTitleKey(title) {
+  var t = String(title || '').replace(/【[^】]*】|\[[^\]]*\]|［[^］]*］/g, ' ').replace(/(…|\.\.\.)+$/, '').replace(/\s+/g, ' ').trim();
+  return Array.from(t).slice(0, 20).join('').trim() || String(title || '').slice(0, 20);
+}
+// 出演者ページがwikiにあるかを、裏で先に確認しておく
+function checkWiki(names) {
+  var todo = names.filter(function (n) { return !(n in S.wikiOk); });
+  if (!todo.length) return;
+  call('apiWikiCheck', S.pin, todo).then(function (r) {
+    if (!r.ok || !r.result) return;
+    Object.keys(r.result).forEach(function (n) { S.wikiOk[n] = r.result[n]; });
+    var keep = {}; Object.keys(S.wikiOk).forEach(function (k) { if (S.wikiOk[k]) keep[k] = true; }); // 「ある」だけ覚えておく
+    LS.set('wikiOk', JSON.stringify(keep));
+  }).catch(function () {});
+}
+
 /* ===== 詳細 ===== */
 function openDetail(id) { S.detailId = id; renderDetail(); }
 function closeModal() { S.detailId = null; S.modal = null; $('modal').innerHTML = ''; }
@@ -620,7 +667,9 @@ function renderDetail() {
       var on = S.faces && S.faces[n] === i.id;
       return '<button class="schip' + (on ? ' hint' : '') + '" data-act="setface" data-name="' + esc(n) + '">' + (on ? '✓ ' : '') + esc(n) + '</button>';
     }).join('') + '</div>' : '') +
-    '<div class="opts"><button class="btn" data-act="wiki" data-q="' + esc(wikiQ) + '">総合wikiで' + (hb ? '品番' : 'タイトル') + 'を検索</button>' +
+    '<div class="opts">' + (names.length ? names.map(function (n) {
+      return '<button class="btn" data-act="wikip" data-name="' + esc(n) + '">' + esc(n) + 'をwikiで調べる</button>';
+    }).join('') : '<button class="btn" data-act="wiki" data-q="' + esc(hb || wikiTitleKey(i.title)) + '">wikiで調べる</button>') +
     '<button class="btn" data-act="ai" data-id="' + esc(i.id) + '">AIに相談用にコピー</button></div>' +
     (cands.length ? '<div class="sugg"><span class="psub">タイトルからの候補：</span>' + cands.map(function (n) {
       return '<button class="schip hint" data-act="addp1" data-name="' + esc(n) + '">＋ ' + esc(n) + '</button>';
@@ -639,6 +688,7 @@ function renderDetail() {
     '</div></div></section></div>';
   $('modal').innerHTML = h;
   bindSuggest($('pinput'), $('psugg'), names, 'addp1');
+  checkWiki(names);
   Array.prototype.forEach.call($('modal').querySelectorAll('[data-field]'), function (el) {
     el.addEventListener('change', function () { var p = {}; p[el.getAttribute('data-field')] = el.value.trim(); update(i.id, p); });
   });
@@ -802,7 +852,12 @@ document.addEventListener('click', function (e) {
     case 'deltag':
       var i2 = getItem(S.detailId); var t2 = splitNames(i2.tags).filter(function (x) { return x !== el.getAttribute('data-name'); });
       update(i2.id, { tags: joinNames(t2) }); break;
-    case 'wiki': openUrl(searchUrl('wiki', el.getAttribute('data-q'))); break;
+    case 'wiki': openUrl(WIKI + 'search?keywords=' + eucjp(el.getAttribute('data-q'))); break;
+    case 'wikip':
+      var wn = el.getAttribute('data-name');
+      // ページがないと分かっている名前は、wiki内の検索結果を開く
+      openUrl(S.wikiOk[wn] === false ? WIKI + 'search?keywords=' + eucjp(wn) : WIKI + 'd/' + eucjp(wn));
+      break;
     case 'search': openUrl(searchUrl(el.getAttribute('data-kind'), el.getAttribute('data-q'))); break;
     case 'ai': copyText(aiText(getItem(id))); break;
     case 'pfav':

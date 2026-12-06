@@ -87,6 +87,7 @@ function api_(body) {
     case 'bulkAddActress': return apiBulkAddActress(pin, body.ids, body.names);
     case 'setFolderMap': return apiSetFolderMap(pin, body.map);
     case 'setFace': return apiSetFace(pin, body.name, body.id);
+    case 'wikiCheck': return apiWikiCheck(pin, body.names);
     default: return { ok: false, error: '不明な操作です' };
   }
 }
@@ -462,6 +463,39 @@ function apiSetFace(pin, name, id) {
   if (id) faces[name] = String(id).slice(0, 200); else delete faces[name];
   P_().setProperty('PERF_FACES', JSON.stringify(faces));
   return { ok: true, faces: faces };
+}
+
+/* ---------- wiki（sougouwiki）に出演者ページがあるか確認 ---------- */
+function eucjp_(str) {
+  const bytes = Utilities.newBlob('').setDataFromString(String(str), 'EUC-JP').getBytes();
+  return bytes.map(function (b) { const v = (b + 256) % 256; return '%' + (v < 16 ? '0' : '') + v.toString(16).toUpperCase(); }).join('');
+}
+function apiWikiCheck(pin, names) {
+  const ng = checkPin_(pin);
+  if (ng) return ng;
+  if (!Array.isArray(names)) return { ok: false, error: '出演者名がありません' };
+  const cache = C_();
+  const result = {};
+  const list = names.map(function (n) { return String(n || '').trim(); }).filter(String).slice(0, 10);
+  const todo = [];
+  list.forEach(function (n) {
+    const hit = cache.get('wiki:' + n);
+    if (hit) result[n] = hit === '1'; else todo.push(n);
+  });
+  if (todo.length) {
+    const reqs = todo.map(function (n) {
+      return { url: 'https://seesaawiki.jp/w/sougouwiki/d/' + eucjp_(n), muteHttpExceptions: true, followRedirects: true };
+    });
+    let res = [];
+    try { res = UrlFetchApp.fetchAll(reqs); } catch (e) { res = []; }
+    todo.forEach(function (n, k) {
+      if (!res[k]) return; // 確認できなかったときは「ある」扱い（ページを直接開く）
+      const ok = res[k].getResponseCode() === 200;
+      result[n] = ok;
+      cache.put('wiki:' + n, ok ? '1' : '0', 21600);
+    });
+  }
+  return { ok: true, result: result };
 }
 
 function apiTogglePerformer(pin, name) {
