@@ -178,3 +178,10 @@ textarea.inp{height:auto;padding:12px 14px;resize:vertical;width:100%}
 }
 
 .linkbtn{display:block;margin:6px auto 0;background:none;border:0;color:var(--muted);font-size:13px;text-decoration:underline;padding:6px;min-height:36px}
+
+/* 検索窓の「×（全部消す）」ボタン */
+.qwrap{position:relative;display:flex;align-items:center}
+.qwrap .inp{width:100%;padding-right:42px}
+.qwrap input::-webkit-search-cancel-button{-webkit-appearance:none;display:none}
+.qclear{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:30px;height:30px;border:0;border-radius:15px;background:var(--line2);color:var(--sub);font-size:16px;line-height:1;display:none;align-items:center;justify-content:center;padding:0}
+.qwrap.has .qclear{display:flex}

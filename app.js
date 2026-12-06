@@ -287,7 +287,8 @@ function render() {
 }
 function topBar(title, placeholder, extra) {
   return '<div class="top"><h1>' + esc(title) + '</h1>' +
-    '<input id="q" class="inp search" type="search" aria-label="検索" placeholder="' + esc(placeholder) + '" value="' + esc(S.q) + '">' + (extra || '') + '</div>';
+    '<span class="search qwrap' + (S.q ? ' has' : '') + '"><input id="q" class="inp" type="search" aria-label="検索" placeholder="' + esc(placeholder) + '" value="' + esc(S.q) + '">' +
+    '<button type="button" class="qclear" data-act="qclear" aria-label="検索の文字を消す">×</button></span>' + (extra || '') + '</div>';
 }
 function renderList() {
   var v = S.view;
@@ -418,6 +419,7 @@ function bindTop() {
     var composing = false;
     var run = function () {
       S.q = q.value; S.limit = 0;
+      q.parentNode.classList.toggle('has', !!q.value);
       clearTimeout(bindTop._t);
       bindTop._t = setTimeout(function () { S.searchOnly = true; try { render(); } finally { S.searchOnly = false; } }, 300);
     };
@@ -830,6 +832,12 @@ document.addEventListener('click', function (e) {
     case 'playshort':
       var ps = getItem(id);
       openUrl(fanzaSearchUrl(ps.title, 30));
+      break;
+    case 'qclear':
+      var qi = $('q'); if (!qi) break;
+      qi.value = ''; qi.parentNode.classList.remove('has'); S.q = ''; S.limit = 0;
+      S.searchOnly = true; try { render(); } finally { S.searchOnly = false; }
+      qi.focus();
       break;
     case 'selmode': S.selMode = !S.selMode; S.sel = {}; render(); break;
     case 'selall': (S.visibleIds || []).forEach(function (x) { S.sel[x] = 1; }); render(); break;
