@@ -680,7 +680,8 @@ function renderDetail() {
       '<button class="btn ghost" data-act="search" data-kind="fanza" data-q="' + esc(seriesOf(i)) + '">FANZAで探す</button>' +
       '<button class="btn ghost" data-act="search" data-kind="unext" data-q="' + esc(seriesOf(i)) + '">U-NEXTで探す</button></div>' : '') +
     // 好きな言葉で探す（シリーズ名が入っていないときなど）
-    '<form class="addrow fsearch" data-form="freesearch"><input class="inp" name="v" autocomplete="off" placeholder="言葉を入れて探す（シリーズ名など）" aria-label="探す言葉">' +
+    '<form class="addrow fsearch" data-form="freesearch"><span class="qwrap fwrap"><input class="inp" name="v" autocomplete="off" placeholder="言葉を入れて探す（シリーズ名など）" aria-label="探す言葉">' +
+    '<button type="button" class="qclear" data-act="fclear" aria-label="入力した文字を消す">×</button></span>' +
     '<button type="button" class="btn ghost" data-act="fsearch" data-kind="fanza">FANZAで探す</button>' +
     '<button type="button" class="btn ghost" data-act="fsearch" data-kind="unext">U-NEXTで探す</button></form>' +
     '<div class="opts">' + (names.length ? '' : '<button class="btn" data-act="wiki" data-q="' + esc(hb || wikiTitleKey(i.title)) + '">wikiで調べる</button>') +
@@ -703,6 +704,8 @@ function renderDetail() {
   $('modal').innerHTML = h;
   bindSuggest($('pinput'), $('psugg'), names, 'addp1');
   checkWiki(names);
+  var fin = $('modal').querySelector('.fsearch input');
+  if (fin) fin.addEventListener('input', function () { fin.parentNode.classList.toggle('has', !!fin.value); });
   Array.prototype.forEach.call($('modal').querySelectorAll('[data-field]'), function (el) {
     el.addEventListener('change', function () { var p = {}; p[el.getAttribute('data-field')] = el.value.trim(); update(i.id, p); });
   });
@@ -879,6 +882,9 @@ document.addEventListener('click', function (e) {
       openUrl(S.wikiOk[wn] === false ? WIKI + 'search?keywords=' + eucjp(wn) : WIKI + 'd/' + eucjp(wn));
       break;
     case 'search': openUrl(searchUrl(el.getAttribute('data-kind'), el.getAttribute('data-q'))); break;
+    case 'fclear':
+      var fi = el.parentNode.querySelector('input'); fi.value = ''; el.parentNode.classList.remove('has'); fi.focus();
+      break;
     case 'fsearch':
       var fq = (el.form && el.form.elements.v.value || '').trim();
       if (!fq) { toast('探す言葉を入力してください'); break; }
