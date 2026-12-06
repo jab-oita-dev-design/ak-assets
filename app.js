@@ -669,9 +669,17 @@ function renderDetail() {
       var on = S.faces && S.faces[n] === i.id;
       return '<button class="schip' + (on ? ' hint' : '') + '" data-act="setface" data-name="' + esc(n) + '">' + (on ? '✓ ' : '') + esc(n) + '</button>';
     }).join('') + '</div>' : '') +
-    '<div class="opts">' + (names.length ? names.map(function (n) {
-      return '<button class="btn" data-act="wikip" data-name="' + esc(n) + '">' + (names.length > 1 ? esc(n) + 'の' : '') + '他作品をwikiで調べる</button>';
-    }).join('') : '<button class="btn" data-act="wiki" data-q="' + esc(hb || wikiTitleKey(i.title)) + '">wikiで調べる</button>') +
+    // 出演者ごとに「wiki・FANZA・U-NEXTで探す」を1行ずつ
+    names.map(function (n) {
+      return '<div class="opts srow">' + (names.length > 1 ? '<b class="sname">' + esc(n) + '</b>' : '') +
+        '<button class="btn" data-act="wikip" data-name="' + esc(n) + '">他作品をwikiで調べる</button>' +
+        '<button class="btn ghost" data-act="search" data-kind="fanza" data-q="' + esc(n) + '">FANZAで探す</button>' +
+        '<button class="btn ghost" data-act="search" data-kind="unext" data-q="' + esc(n) + '">U-NEXTで探す</button></div>';
+    }).join('') +
+    (seriesOf(i) ? '<div class="opts srow"><b class="sname">シリーズ「' + esc(seriesOf(i)) + '」</b>' +
+      '<button class="btn ghost" data-act="search" data-kind="fanza" data-q="' + esc(seriesOf(i)) + '">FANZAで探す</button>' +
+      '<button class="btn ghost" data-act="search" data-kind="unext" data-q="' + esc(seriesOf(i)) + '">U-NEXTで探す</button></div>' : '') +
+    '<div class="opts">' + (names.length ? '' : '<button class="btn" data-act="wiki" data-q="' + esc(hb || wikiTitleKey(i.title)) + '">wikiで調べる</button>') +
     '<button class="btn" data-act="ai" data-id="' + esc(i.id) + '">AIに相談用にコピー</button></div>' +
     (cands.length ? '<div class="sugg"><span class="psub">タイトルからの候補：</span>' + cands.map(function (n) {
       return '<button class="schip hint" data-act="addp1" data-name="' + esc(n) + '">＋ ' + esc(n) + '</button>';

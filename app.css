@@ -185,3 +185,7 @@ textarea.inp{height:auto;padding:12px 14px;resize:vertical;width:100%}
 .qwrap input::-webkit-search-cancel-button{-webkit-appearance:none;display:none}
 .qclear{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:30px;height:30px;border:0;border-radius:15px;background:var(--line2);color:var(--sub);font-size:16px;line-height:1;display:none;align-items:center;justify-content:center;padding:0}
 .qwrap.has .qclear{display:flex}
+
+/* 詳細：出演者・シリーズごとの「探す」ボタン */
+.srow{align-items:center}
+.srow .sname{width:100%;font-size:13px;color:var(--sub);margin-top:2px}
