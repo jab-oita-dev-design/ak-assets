@@ -668,7 +668,7 @@ function renderDetail() {
       return '<button class="schip' + (on ? ' hint' : '') + '" data-act="setface" data-name="' + esc(n) + '">' + (on ? '✓ ' : '') + esc(n) + '</button>';
     }).join('') + '</div>' : '') +
     '<div class="opts">' + (names.length ? names.map(function (n) {
-      return '<button class="btn" data-act="wikip" data-name="' + esc(n) + '">' + esc(n) + 'をwikiで調べる</button>';
+      return '<button class="btn" data-act="wikip" data-name="' + esc(n) + '">' + (names.length > 1 ? esc(n) + 'の' : '') + '他作品をwikiで調べる</button>';
     }).join('') : '<button class="btn" data-act="wiki" data-q="' + esc(hb || wikiTitleKey(i.title)) + '">wikiで調べる</button>') +
     '<button class="btn" data-act="ai" data-id="' + esc(i.id) + '">AIに相談用にコピー</button></div>' +
     (cands.length ? '<div class="sugg"><span class="psub">タイトルからの候補：</span>' + cands.map(function (n) {
