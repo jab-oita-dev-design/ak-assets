@@ -24,7 +24,7 @@ function S_() { return CTX_.ss || SpreadsheetApp.getActiveSpreadsheet(); }
 // ※U-NEXT（H-NEXT）の検索URLは、うまく開けない場合にここを書き換えてください。
 const SEARCH_URLS = {
   fanza: 'https://www.dmm.co.jp/search/=/searchstr={q}/',
-  unext: 'https://video.hnext.jp/freeword?query={q}',
+  unext: 'https://app.hnext.jp/search?freeword={q}',
   wiki: 'https://seesaawiki.jp/w/sougouwiki/search?keywords={q}'
 };
 

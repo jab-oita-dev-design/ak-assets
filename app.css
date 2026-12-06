@@ -189,3 +189,7 @@ textarea.inp{height:auto;padding:12px 14px;resize:vertical;width:100%}
 /* 詳細：出演者・シリーズごとの「探す」ボタン */
 .srow{align-items:center}
 .srow .sname{width:100%;font-size:13px;color:var(--sub);margin-top:2px}
+
+/* 詳細：好きな言葉で探す */
+.fsearch{flex-wrap:wrap}
+.fsearch .inp{flex:1 1 220px;min-width:0}

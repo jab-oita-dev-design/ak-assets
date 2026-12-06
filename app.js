@@ -166,7 +166,7 @@ function showLoading(on) {
 }
 function applyData(r) {
   S.items = r.items || []; S.favP = r.favPerformers || []; S.folderMap = r.folderMap || {}; S.faces = r.faces || {}; S.lastImport = r.lastImport || '';
-  S.hasDmm = !!r.hasDmm; S.urls = r.searchUrls || {};
+  S.hasDmm = !!r.hasDmm; S.urls = r.searchUrls || {}; S.urls.unext = 'https://app.hnext.jp/search?freeword={q}'; // H-NEXTの検索ページ
 }
 
 /* ===== データの更新 ===== */
@@ -679,6 +679,10 @@ function renderDetail() {
     (seriesOf(i) ? '<div class="opts srow"><b class="sname">シリーズ「' + esc(seriesOf(i)) + '」</b>' +
       '<button class="btn ghost" data-act="search" data-kind="fanza" data-q="' + esc(seriesOf(i)) + '">FANZAで探す</button>' +
       '<button class="btn ghost" data-act="search" data-kind="unext" data-q="' + esc(seriesOf(i)) + '">U-NEXTで探す</button></div>' : '') +
+    // 好きな言葉で探す（シリーズ名が入っていないときなど）
+    '<form class="addrow fsearch" data-form="freesearch"><input class="inp" name="v" autocomplete="off" placeholder="言葉を入れて探す（シリーズ名など）" aria-label="探す言葉">' +
+    '<button type="button" class="btn ghost" data-act="fsearch" data-kind="fanza">FANZAで探す</button>' +
+    '<button type="button" class="btn ghost" data-act="fsearch" data-kind="unext">U-NEXTで探す</button></form>' +
     '<div class="opts">' + (names.length ? '' : '<button class="btn" data-act="wiki" data-q="' + esc(hb || wikiTitleKey(i.title)) + '">wikiで調べる</button>') +
     '<button class="btn" data-act="ai" data-id="' + esc(i.id) + '">AIに相談用にコピー</button></div>' +
     (cands.length ? '<div class="sugg"><span class="psub">タイトルからの候補：</span>' + cands.map(function (n) {
@@ -875,6 +879,11 @@ document.addEventListener('click', function (e) {
       openUrl(S.wikiOk[wn] === false ? WIKI + 'search?keywords=' + eucjp(wn) : WIKI + 'd/' + eucjp(wn));
       break;
     case 'search': openUrl(searchUrl(el.getAttribute('data-kind'), el.getAttribute('data-q'))); break;
+    case 'fsearch':
+      var fq = (el.form && el.form.elements.v.value || '').trim();
+      if (!fq) { toast('探す言葉を入力してください'); break; }
+      openUrl(searchUrl(el.getAttribute('data-kind'), fq));
+      break;
     case 'ai': copyText(aiText(getItem(id))); break;
     case 'pfav':
       var name = el.getAttribute('data-name');
@@ -916,6 +925,7 @@ document.addEventListener('change', function (e) {
 });
 document.addEventListener('submit', function (e) {
   var f = e.target; var kind = f.getAttribute('data-form'); if (!kind) return;
+  if (kind === 'freesearch') { e.preventDefault(); return; } // Enterでは何もしない（ボタンで選ぶ）
   e.preventDefault();
   if (kind === 'foldermap') {
     var map = {};
