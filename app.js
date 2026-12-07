@@ -317,15 +317,22 @@ function topBar(title, placeholder, extra) {
     '<button type="button" class="qclear" data-act="qclear" aria-label="検索の文字を消す">×</button></span>' + (extra || '') + '</div>';
 }
 // 一覧の上のタグのボタン（作品数の多い順。複数選ぶと「全部を含む作品」に絞り込み）
+// 並べるのはタイトルから自動で付いたタグだけ。ふだんは閉じていて「タグで絞り込む」で開く
 function tagChipsHtml(list) {
   var cnt = {};
-  list.forEach(function (i) { allTags(i).forEach(function (t) { cnt[t] = (cnt[t] || 0) + 1; }); });
-  (S.tagSel || []).forEach(function (t) { if (!cnt[t]) cnt[t] = 0; });
+  list.forEach(function (i) { autoTags(i).forEach(function (t) { cnt[t] = (cnt[t] || 0) + 1; }); });
+  var sel = S.tagSel || [];
+  sel.forEach(function (t) { if (!cnt[t]) cnt[t] = 0; });
   var tags = Object.keys(cnt).sort(function (a, b) { return cnt[b] - cnt[a] || a.localeCompare(b, 'ja'); });
   if (!tags.length) return '';
+  var head = '<div class="tagbar"><button class="tchip toggle' + (S.tagOpen ? ' open' : '') + '" data-act="tagopen" aria-expanded="' + !!S.tagOpen + '">タグで絞り込む' + (sel.length ? '（' + sel.length + '）' : '') + ' <span aria-hidden="true">' + (S.tagOpen ? '▴' : '▾') + '</span></button>';
+  if (!S.tagOpen) {
+    // 閉じているときは、選んでいるタグだけ表示
+    return head + sel.map(function (t) { return '<button class="tchip on" data-act="tagsel" data-name="' + esc(t) + '">' + esc(t) + ' ×</button>'; }).join('') +
+      (sel.length ? '<button class="tchip clear" data-act="tagclear">解除</button>' : '') + '</div>';
+  }
   var max = S.tagMore ? tags.length : 20;
-  var sel = S.tagSel || [];
-  return '<div class="tagbar">' + (sel.length ? '<button class="tchip clear" data-act="tagclear">解除</button>' : '<span class="psub">タグで絞り込む：</span>') +
+  return head + (sel.length ? '<button class="tchip clear" data-act="tagclear">解除</button>' : '') +
     tags.slice(0, max).map(function (t) {
       var on = sel.indexOf(t) >= 0;
       return '<button class="tchip' + (on ? ' on' : '') + '" data-act="tagsel" data-name="' + esc(t) + '" aria-pressed="' + on + '">' + esc(t) + '<small>' + cnt[t] + '</small></button>';
@@ -858,14 +865,14 @@ function pickReco() {
     if (sc > 0) pool.push({ i: i, w: sc });
   });
   var out = [];
-  while (out.length < 5 && pool.length) {
+  while (out.length < 2 && pool.length) { // 共通点から2本
     var total = pool.reduce(function (a, x) { return a + x.w; }, 0), r = Math.random() * total, k = 0;
     while (k < pool.length - 1 && r > pool[k].w) { r -= pool[k].w; k++; }
     out.push(pool[k].i.id); pool.splice(k, 1);
   }
   // お気に入りが少ないうちは、残りを全作品からランダムで補う
-  var rest = S.items.filter(function (i) { return out.indexOf(i.id) < 0 && !i.appFav; });
-  if (rest.length + out.length < 5) rest = rest.concat(S.items.filter(function (i) { return out.indexOf(i.id) < 0 && i.appFav; }));
+  // 残り（3本以上）は全作品から完全ランダム
+  var rest = S.items.filter(function (i) { return out.indexOf(i.id) < 0; });
   while (out.length < 5 && rest.length) { var j = Math.floor(Math.random() * rest.length); out.push(rest[j].id); rest.splice(j, 1); }
   S.reco = out;
 }
@@ -874,7 +881,7 @@ function renderReco() {
   var list = (S.reco || []).map(getItem).filter(Boolean);
   var h = '<div class="overlay" data-act="overlay"><section class="sheet" role="dialog" aria-label="おすすめの5本" style="display:flex;flex-direction:column;gap:16px">' +
     '<button class="close" data-act="close" aria-label="閉じる">' + ICON.close + '</button>' +
-    '<div><h2 style="margin:0 0 4px;font-size:22px">おすすめの5本</h2><span class="psub">★お気に入りの作品やお気に入り出演者と、出演者・シリーズ・タグが共通する作品から選んでいます</span></div>' +
+    '<div><h2 style="margin:0 0 4px;font-size:22px">おすすめの5本</h2><span class="psub">2本はお気に入りの作品・出演者と共通点がある作品から、3本は全作品からランダムに選んでいます</span></div>' +
     '<div class="seg2" style="align-self:flex-start"><button data-act="random">今日の1本</button><button class="on">おすすめの5本</button></div>' +
     (list.length ? '<div class="grid recogrid">' + list.map(cardHtml).join('') + '</div>' : '<div class="empty">作品がまだありません。</div>') +
     '<button class="btn ghost" data-act="rerollreco" style="min-height:52px;align-self:center;padding:0 32px">別の5本を選ぶ</button></section></div>';
@@ -1076,6 +1083,7 @@ document.addEventListener('click', function (e) {
       S.limit = 0; render(); break;
     case 'tagclear': S.tagSel = []; S.limit = 0; render(); break;
     case 'tagmore': S.tagMore = !S.tagMore; render(); break;
+    case 'tagopen': S.tagOpen = !S.tagOpen; render(); break;
     case 'addrule': $('trules').insertAdjacentHTML('beforeend', ruleRowHtml({})); break;
     case 'delrule': var rr = el.closest('.trule'); if (rr) rr.parentNode.removeChild(rr); break;
     case 'reroll': pickRandom(); renderRandom(); break;

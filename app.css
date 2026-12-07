@@ -231,3 +231,5 @@ textarea.inp{height:auto;padding:12px 14px;resize:vertical;width:100%}
   .top .btn{padding:0 12px;font-size:13px}
   .top #sort,.top #ssort{width:132px;font-size:13px}
 }
+.tchip.toggle{border-color:var(--accent);color:var(--accent);font-weight:700}
+.tchip.toggle.open{background:#FBE7EC}
