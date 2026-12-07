@@ -653,6 +653,25 @@ function renderDetail() {
   if (i.endDate) info += '<dt>配信終了</dt><dd>' + esc(i.endDate) + '</dd>';
   info += '<dt>追加日</dt><dd>' + esc((i.addedAt || '').slice(0, 10)) + '</dd>';
 
+  // 「探す」ブロック（出演者・シリーズ・好きな言葉で、wiki／FANZA／U-NEXTを検索）
+  var findBox = '<div class="box findbox"><b style="font-size:14px">探す</b>' +
+    names.map(function (n) {
+      return '<div class="who">' + esc(n) + '</div><div class="opts srow">' +
+        '<button class="btn" data-act="wikip" data-name="' + esc(n) + '">他作品をwikiで調べる</button>' +
+        '<button class="btn ghost" data-act="search" data-kind="fanza" data-q="' + esc(n) + '">FANZAで探す</button>' +
+        '<button class="btn ghost" data-act="search" data-kind="unext" data-q="' + esc(n) + '">U-NEXTで探す</button></div>';
+    }).join('') +
+    (seriesOf(i) ? '<div class="who">シリーズ「' + esc(seriesOf(i)) + '」</div><div class="opts srow">' +
+      '<button class="btn ghost" data-act="search" data-kind="fanza" data-q="' + esc(seriesOf(i)) + '">FANZAで探す</button>' +
+      '<button class="btn ghost" data-act="search" data-kind="unext" data-q="' + esc(seriesOf(i)) + '">U-NEXTで探す</button></div>' : '') +
+    (names.length ? '' : '<div class="opts srow"><button class="btn" data-act="wiki" data-q="' + esc(hb || wikiTitleKey(i.title)) + '">wikiで調べる</button></div>') +
+    '<div class="who">好きな言葉で</div>' +
+    '<form class="addrow fsearch" data-form="freesearch"><span class="qwrap fwrap"><input class="inp" name="v" autocomplete="off" placeholder="言葉を入れて探す（シリーズ名など）" aria-label="探す言葉">' +
+    '<button type="button" class="qclear" data-act="fclear" aria-label="入力した文字を消す">×</button></span>' +
+    '<button type="button" class="btn ghost" data-act="fsearch" data-kind="fanza">FANZA</button>' +
+    '<button type="button" class="btn ghost" data-act="fsearch" data-kind="unext">U-NEXT</button></form>' +
+    '<div class="opts"><button class="btn" data-act="ai" data-id="' + esc(i.id) + '">AIに相談用にコピー</button></div></div>';
+
   var h = '<div class="overlay" data-act="overlay"><section class="sheet" role="dialog" aria-label="作品の詳細">' +
     '<button class="close" data-act="close" aria-label="閉じる">' + ICON.close + '</button><div class="dwrap">' +
     '<div class="dleft"><div class="dthumb thumb' + (S.blur ? '' : '') + '" style="background:' + tone(i.id) + '">' + (i.thumb ? '<img src="' + esc(i.thumb) + '" alt="" referrerpolicy="no-referrer">' : '') + '<span class="badge-tl">' + svcBadge(i.service) + '</span></div>' +
@@ -669,28 +688,12 @@ function renderDetail() {
       var on = S.faces && S.faces[n] === i.id;
       return '<button class="schip' + (on ? ' hint' : '') + '" data-act="setface" data-name="' + esc(n) + '">' + (on ? '✓ ' : '') + esc(n) + '</button>';
     }).join('') + '</div>' : '') +
-    // 出演者ごとに「wiki・FANZA・U-NEXTで探す」を1行ずつ
-    names.map(function (n) {
-      return '<div class="opts srow">' + (names.length > 1 ? '<b class="sname">' + esc(n) + '</b>' : '') +
-        '<button class="btn" data-act="wikip" data-name="' + esc(n) + '">他作品をwikiで調べる</button>' +
-        '<button class="btn ghost" data-act="search" data-kind="fanza" data-q="' + esc(n) + '">FANZAで探す</button>' +
-        '<button class="btn ghost" data-act="search" data-kind="unext" data-q="' + esc(n) + '">U-NEXTで探す</button></div>';
-    }).join('') +
-    (seriesOf(i) ? '<div class="opts srow"><b class="sname">シリーズ「' + esc(seriesOf(i)) + '」</b>' +
-      '<button class="btn ghost" data-act="search" data-kind="fanza" data-q="' + esc(seriesOf(i)) + '">FANZAで探す</button>' +
-      '<button class="btn ghost" data-act="search" data-kind="unext" data-q="' + esc(seriesOf(i)) + '">U-NEXTで探す</button></div>' : '') +
-    // 好きな言葉で探す（シリーズ名が入っていないときなど）
-    '<form class="addrow fsearch" data-form="freesearch"><span class="qwrap fwrap"><input class="inp" name="v" autocomplete="off" placeholder="言葉を入れて探す（シリーズ名など）" aria-label="探す言葉">' +
-    '<button type="button" class="qclear" data-act="fclear" aria-label="入力した文字を消す">×</button></span>' +
-    '<button type="button" class="btn ghost" data-act="fsearch" data-kind="fanza">FANZAで探す</button>' +
-    '<button type="button" class="btn ghost" data-act="fsearch" data-kind="unext">U-NEXTで探す</button></form>' +
-    '<div class="opts">' + (names.length ? '' : '<button class="btn" data-act="wiki" data-q="' + esc(hb || wikiTitleKey(i.title)) + '">wikiで調べる</button>') +
-    '<button class="btn" data-act="ai" data-id="' + esc(i.id) + '">AIに相談用にコピー</button></div>' +
     (cands.length ? '<div class="sugg"><span class="psub">タイトルからの候補：</span>' + cands.map(function (n) {
       return '<button class="schip hint" data-act="addp1" data-name="' + esc(n) + '">＋ ' + esc(n) + '</button>';
     }).join('') + '</div>' : '') +
     '<form class="addrow" data-form="addp"><input class="inp" name="v" id="pinput" autocomplete="off" placeholder="出演者名を入力（1文字で候補が出ます）" aria-label="出演者名"><button class="btn ghost" type="submit">追加</button></form>' +
     '<div class="sugg" id="psugg"></div></div>' +
+    findBox +
     '<button class="btn ghost favbtn' + (i.appFav ? ' on' : '') + '" data-act="fav" data-id="' + esc(i.id) + '" style="min-height:48px">' + ICON.star(i.appFav) + (i.appFav ? 'お気に入り登録中' : 'お気に入りに追加') + '</button>' +
     '<div class="box"><b style="font-size:14px">タグ</b>' + (tags.length ? '<div class="chips">' + tags.map(function (t) {
       return '<span class="chip"><button data-act="gotag" data-name="' + esc(t) + '" style="border:0;background:none;color:inherit;padding:0;min-height:36px">' + esc(t) + '</button><button class="x" data-act="deltag" data-name="' + esc(t) + '" aria-label="' + esc(t) + 'を外す">×</button></span>';

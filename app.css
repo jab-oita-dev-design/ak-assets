@@ -193,3 +193,7 @@ textarea.inp{height:auto;padding:12px 14px;resize:vertical;width:100%}
 /* 詳細：好きな言葉で探す */
 .fsearch{flex-wrap:wrap}
 .fsearch .fwrap{flex:1 1 220px;min-width:0}
+
+/* 詳細：「探す」ブロック */
+.findbox .who{font-size:12px;font-weight:700;color:var(--sub);margin-top:6px}
+.findbox .srow{margin-top:-2px}
