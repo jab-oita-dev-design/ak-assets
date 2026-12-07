@@ -564,13 +564,13 @@ function renderSeries() {
   if (!list.length) {
     h += '<div class="empty">シリーズの情報がまだありません。</div>';
   } else {
-    h += '<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(240px,1fr))">' + list.map(function (g) {
+    h += '<div class="grid">' + list.map(function (g) {
       var first = g.items[0];
       return '<article class="card"><button class="thumb" data-act="view" data-v="' + esc(JSON.stringify({ t: 'seriesOne', name: g.name })) + '" aria-label="' + esc(g.name) + 'の作品一覧" style="background:' + tone(g.name) + '">' +
         (first.thumb ? '<img loading="lazy" src="' + esc(first.thumb) + '" alt="" referrerpolicy="no-referrer">' : '') +
         '<span class="badge-tl"><span class="svc" style="background:rgba(255,255,255,.94);color:#2B2326">全' + g.total + '本</span></span></button>' +
-        '<div class="cbody" style="gap:8px"><span style="font-size:14px;font-weight:700">' + esc(g.name) + '</span>' +
-        '<button class="btn" data-act="view" data-v="' + esc(JSON.stringify({ t: 'seriesOne', name: g.name })) + '" style="min-height:40px;font-size:13px">作品を見る（' + g.total + '本）</button></div></article>';
+        '<div class="cbody" style="gap:8px"><span class="ctitle" style="font-size:14px;font-weight:700;padding-right:0">' + esc(g.name) + '</span>' +
+        '<button class="btn" data-act="view" data-v="' + esc(JSON.stringify({ t: 'seriesOne', name: g.name })) + '" style="min-height:38px;font-size:13px;padding:0 8px">作品を見る</button></div></article>';
     }).join('') + '</div>';
   }
   paintMain(h);
