@@ -197,3 +197,9 @@ textarea.inp{height:auto;padding:12px 14px;resize:vertical;width:100%}
 /* 詳細：「探す」ブロック */
 .findbox .who{font-size:12px;font-weight:700;color:var(--sub);margin-top:6px}
 .findbox .srow{margin-top:-2px}
+
+/* まとめて登録：出演者／シリーズの切り替え */
+.seg2{display:inline-flex;border:1px solid var(--line2);border-radius:12px;overflow:hidden;margin-right:6px}
+.seg2 button{border:0;background:#fff;padding:7px 14px;font-size:13px;color:var(--sub);min-height:36px}
+.seg2 button.on{background:var(--accent);color:#fff;font-weight:700}
+.btn.danger{color:#A8283A;border-color:#F1C9D2}

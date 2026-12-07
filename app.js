@@ -40,7 +40,10 @@ var ACTIONS = {
   apiBulkAddActress: ['bulkAddActress', ['pin', 'ids', 'names']],
   apiSetFolderMap: ['setFolderMap', ['pin', 'map']],
   apiSetFace: ['setFace', ['pin', 'name', 'id']],
-  apiWikiCheck: ['wikiCheck', ['pin', 'names']]
+  apiWikiCheck: ['wikiCheck', ['pin', 'names']],
+  apiBulkSetSeries: ['bulkSetSeries', ['pin', 'ids', 'name']],
+  apiRenameSeries: ['renameSeries', ['pin', 'from', 'to']],
+  apiRenamePerformer: ['renamePerformer', ['pin', 'from', 'to']]
 };
 function call(fn) {
   var args = Array.prototype.slice.call(arguments, 1);
@@ -58,7 +61,8 @@ function toast(msg) {
 function splitNames(s) { return String(s || '').split(/[、,，\/]/).map(function (x) { return x.trim(); }).filter(Boolean); }
 function joinNames(a) { return a.join('、'); }
 function hasList(i, f) { return i.lists.indexOf(f) >= 0; }
-function seriesOf(i) { return (i.seriesManual || i.series || '').trim(); }
+// seriesManual が「-」のときは「シリーズなし」（削除済み）
+function seriesOf(i) { if (i.seriesManual === '-') return ''; return (i.seriesManual || i.series || '').trim(); }
 function daysLeft(i) {
   if (!i.endDate) return null;
   var p = i.endDate.split('-'); if (p.length < 3) return null;
@@ -307,7 +311,9 @@ function renderList() {
       '<button class="btn ghost favbtn' + (fav ? ' on' : '') + '" data-act="pfav" data-name="' + esc(v.name) + '">' + ICON.star(fav) + (fav ? 'お気に入りの出演者' : '出演者をお気に入りに追加') + '</button>' +
       '<button class="btn ghost" data-act="search" data-kind="fanza" data-q="' + esc(v.name) + '">FANZAで探す</button>' +
       '<button class="btn ghost" data-act="search" data-kind="unext" data-q="' + esc(v.name) + '">U-NEXTで探す</button>' +
-      '<button class="btn ghost" data-act="view" data-v="' + esc(JSON.stringify({ t: 'performers' })) + '">出演者一覧に戻る</button></div>';
+      '<button class="btn ghost" data-act="view" data-v="' + esc(JSON.stringify({ t: 'performers' })) + '">出演者一覧に戻る</button>' +
+      '<button class="btn ghost" data-act="renperf" data-name="' + esc(v.name) + '">名前を変更</button>' +
+      '<button class="btn ghost danger" data-act="delperf" data-name="' + esc(v.name) + '">出演者を削除</button></div>';
   }
   if ((v.t === 'svc' && v.s === 'FANZA' && v.f === 'mylist') || v.t === 'tag') {
     var tagCount = {};
@@ -327,7 +333,9 @@ function renderList() {
     h += '<div class="opts" style="margin-bottom:14px">' +
       '<button class="btn ghost" data-act="search" data-kind="fanza" data-q="' + esc(v.name) + '">FANZAで探す</button>' +
       '<button class="btn ghost" data-act="search" data-kind="unext" data-q="' + esc(v.name) + '">U-NEXTで探す</button>' +
-      '<button class="btn ghost" data-act="view" data-v="' + esc(JSON.stringify({ t: 'series' })) + '">シリーズ一覧に戻る</button></div>';
+      '<button class="btn ghost" data-act="view" data-v="' + esc(JSON.stringify({ t: 'series' })) + '">シリーズ一覧に戻る</button>' +
+      '<button class="btn ghost" data-act="renseries" data-name="' + esc(v.name) + '">名前を変更</button>' +
+      '<button class="btn ghost danger" data-act="delseries" data-name="' + esc(v.name) + '">シリーズを削除</button></div>';
   }
   if (v.t === 'all' || (v.t === 'svc' && v.s === 'UNEXT')) {
     var soon = count({ t: 'soon' });
@@ -354,12 +362,51 @@ function renderBulkBar() {
   bar.classList.remove('hidden');
   var n = Object.keys(S.sel).length;
   var keep = $('binput') ? $('binput').value : '';
-  bar.innerHTML = '<div class="bulkrow"><b>' + n + '件を選択中</b>' +
+  var ser = S.bulkKind === 'series';
+  bar.innerHTML = '<div class="bulkrow"><span class="seg2"><button class="' + (ser ? '' : 'on') + '" data-act="bulkkind" data-k="performer">出演者</button><button class="' + (ser ? 'on' : '') + '" data-act="bulkkind" data-k="series">シリーズ</button></span><b>' + n + '件を選択中</b>' +
     '<button class="btn ghost" data-act="selall">表示中をすべて選択</button><button class="btn ghost" data-act="selnone">選択を解除</button></div>' +
-    '<form class="addrow" data-form="bulkadd"><input class="inp" id="binput" name="v" autocomplete="off" placeholder="選んだ作品に追加する出演者名" aria-label="まとめて追加する出演者名" value="' + esc(keep) + '">' +
-    '<button class="btn pri" type="submit"' + (n ? '' : ' disabled') + '>' + n + '件に追加</button></form>' +
+    '<form class="addrow" data-form="bulkadd"><input class="inp" id="binput" name="v" autocomplete="off" placeholder="' + (ser ? '選んだ作品に付けるシリーズ名（今の名前は上書きされます）' : '選んだ作品に追加する出演者名') + '" aria-label="まとめて登録する名前" value="' + esc(keep) + '">' +
+    '<button class="btn pri" type="submit"' + (n ? '' : ' disabled') + '>' + n + (ser ? '件に設定' : '件に追加') + '</button></form>' +
     '<div class="sugg" id="bsugg"></div>';
-  bindSuggest($('binput'), $('bsugg'), [], 'bulkpick');
+  if (ser) bindSuggest($('binput'), $('bsugg'), [], 'bulkpick', seriesNames, 'よく使うシリーズ：');
+  else bindSuggest($('binput'), $('bsugg'), [], 'bulkpick');
+}
+// まとめて登録（シリーズ）：選んだ作品のシリーズ名を上書き
+function bulkSetSeries(name) {
+  var ids = Object.keys(S.sel);
+  name = String(name || '').trim();
+  if (!ids.length || !name) return;
+  ids.forEach(function (id) { var it = getItem(id); if (it) it.seriesManual = name; });
+  call('apiBulkSetSeries', S.pin, ids, name).then(function (r) {
+    if (r.ok) toast(ids.length + '件をシリーズ「' + name + '」にしました'); else toast(r.error || '保存できませんでした');
+  }).catch(function () { toast('保存できませんでした。通信状態を確認してください'); });
+  S.sel = {}; S.selMode = false; render();
+}
+// シリーズ名の変更（to が空なら削除）
+function renameSeries(from, to) {
+  S.items.forEach(function (i) { if (seriesOf(i) === from) i.seriesManual = to || '-'; });
+  if (S.view.t === 'seriesOne') { if (to) S.view.name = to; else S.view = { t: 'series' }; }
+  render();
+  call('apiRenameSeries', S.pin, from, to || '').then(function (r) {
+    toast(r.ok ? (to ? 'シリーズ名を「' + to + '」に変更しました（' + r.updated + '件）' : 'シリーズ「' + from + '」を削除しました（作品は残っています）') : (r.error || '保存できませんでした'));
+  }).catch(function () { toast('保存できませんでした。通信状態を確認してください'); });
+}
+// 出演者名の変更（to が空なら削除）
+function renamePerformer(from, to) {
+  S.items.forEach(function (i) {
+    var cur = splitNames(i.actresses); var k = cur.indexOf(from); if (k < 0) return;
+    cur.splice(k, 1); if (to && cur.indexOf(to) < 0) cur.splice(k, 0, to);
+    i.actresses = joinNames(cur);
+  });
+  var fk = S.favP.indexOf(from);
+  if (fk >= 0) { S.favP.splice(fk, 1); if (to && S.favP.indexOf(to) < 0) S.favP.push(to); }
+  if (S.faces[from]) { if (to && !S.faces[to]) S.faces[to] = S.faces[from]; delete S.faces[from]; }
+  if (S.view.t === 'performer') { if (to) S.view.name = to; else S.view = { t: 'performers' }; }
+  render();
+  call('apiRenamePerformer', S.pin, from, to || '').then(function (r) {
+    toast(r.ok ? (to ? '「' + from + '」を「' + to + '」に変更しました（' + r.updated + '件）' : '「' + from + '」を削除しました（作品は残っています）') : (r.error || '保存できませんでした'));
+    if (r.ok) load(S.pin);
+  }).catch(function () { toast('保存できませんでした。通信状態を確認してください'); });
 }
 function bulkAdd(names) {
   var ids = Object.keys(S.sel);
@@ -540,6 +587,12 @@ function norm(t) {
   }).replace(/[\s・]/g, '');
 }
 // 登録済みの出演者名（作品数の多い順）
+// 登録済みのシリーズ名（作品数の多い順）
+function seriesNames() {
+  var c = {};
+  S.items.forEach(function (i) { var n = seriesOf(i); if (n) c[n] = (c[n] || 0) + 1; });
+  return Object.keys(c).sort(function (a, b) { return c[b] - c[a]; });
+}
 function knownNames() {
   return performers().sort(function (a, b) { return b.count - a.count; }).map(function (p) { return p.name; });
 }
@@ -554,14 +607,14 @@ function titleCandidates(i, already) {
   return out;
 }
 // 入力欄に文字を入れると、登録済みの出演者から候補を出す（空のときはよく使う出演者）
-function bindSuggest(input, box, exclude, act) {
+function bindSuggest(input, box, exclude, act, source, label) {
   if (!input || !box) return;
   function draw() {
-    var parts = input.value.split(/[、,]/);
+    var parts = source ? [input.value] : input.value.split(/[、,]/);
     var q = norm(parts.pop());
     var typed = parts.map(function (x) { return x.trim(); });
-    var list = knownNames().filter(function (n) { return exclude.indexOf(n) < 0 && typed.indexOf(n) < 0 && (!q || norm(n).indexOf(q) >= 0); }).slice(0, q ? 10 : 8);
-    box.innerHTML = list.length ? '<span class="psub">' + (q ? '候補：' : 'よく使う出演者：') + '</span>' + list.map(function (n) {
+    var list = (source ? source() : knownNames()).filter(function (n) { return exclude.indexOf(n) < 0 && typed.indexOf(n) < 0 && (!q || norm(n).indexOf(q) >= 0); }).slice(0, q ? 10 : 8);
+    box.innerHTML = list.length ? '<span class="psub">' + (q ? '候補：' : (label || 'よく使う出演者：')) + '</span>' + list.map(function (n) {
       return '<button type="button" class="schip" data-act="' + act + '" data-name="' + esc(n) + '">' + esc(n) + '</button>';
     }).join('') : '';
   }
@@ -700,7 +753,7 @@ function renderDetail() {
     }).join('') + '</div>' : '') +
     '<form class="addrow" data-form="addtag"><input class="inp" name="v" placeholder="タグを追加" aria-label="タグ"><button class="btn ghost" type="submit">追加</button></form></div>' +
     '<label class="lbl" style="display:flex;flex-direction:column;gap:6px">シリーズ名' + (i.series && !i.seriesManual ? '（自動：' + esc(i.series) + '）' : '') +
-    '<input class="inp" data-field="seriesManual" value="' + esc(i.seriesManual) + '" placeholder="' + esc(i.series || '手動でシリーズにまとめる場合に入力') + '"></label>' +
+    '<input class="inp" data-field="seriesManual" value="' + esc(i.seriesManual === '-' ? '' : i.seriesManual) + '" placeholder="' + esc(i.series || '手動でシリーズにまとめる場合に入力') + '"></label>' +
     '<label class="lbl" style="display:flex;flex-direction:column;gap:6px">メモ<textarea class="inp" rows="3" data-field="memo" placeholder="感想や続きの位置などをメモ">' + esc(i.memo) + '</textarea></label>' +
     '<button class="btn ghost" data-act="delete" data-id="' + esc(i.id) + '" style="align-self:flex-start;color:#A8283A;border-color:#F1C9D2">この作品を削除</button>' +
     '</div></div></section></div>';
@@ -860,7 +913,21 @@ document.addEventListener('click', function (e) {
     case 'selmode': S.selMode = !S.selMode; S.sel = {}; render(); break;
     case 'selall': (S.visibleIds || []).forEach(function (x) { S.sel[x] = 1; }); render(); break;
     case 'selnone': S.sel = {}; render(); break;
+    case 'bulkkind': S.bulkKind = el.getAttribute('data-k'); if ($('binput')) $('binput').value = ''; renderBulkBar(); break;
+    case 'renseries': case 'renperf':
+      var oldN = el.getAttribute('data-name'), isS = act === 'renseries';
+      var newN = window.prompt((isS ? 'シリーズ' : '出演者') + '「' + oldN + '」の新しい名前を入力してください\n（すでにある名前にすると、ひとつにまとまります）', oldN);
+      if (newN === null) break; newN = newN.trim();
+      if (!newN || newN === oldN) break;
+      if (isS) renameSeries(oldN, newN); else renamePerformer(oldN, newN);
+      break;
+    case 'delseries': case 'delperf':
+      var dn = el.getAttribute('data-name'), dS = act === 'delseries';
+      if (!window.confirm((dS ? 'シリーズ' : '出演者') + '「' + dn + '」を削除しますか？\n' + (dS ? '作品はそのまま残り、シリーズのまとまりだけがなくなります。' : 'すべての作品からこの名前が外れます。作品はそのまま残ります。'))) break;
+      if (dS) renameSeries(dn, ''); else renamePerformer(dn, '');
+      break;
     case 'bulkpick':
+      if (S.bulkKind === 'series') { $('binput').value = el.getAttribute('data-name'); $('binput').dispatchEvent(new Event('input')); break; }
       var bi = $('binput'); var parts = bi.value.split(/[、,]/); parts[parts.length - 1] = el.getAttribute('data-name');
       bi.value = parts.map(function (x) { return x.trim(); }).filter(Boolean).join('、') + '、'; bi.focus(); bi.dispatchEvent(new Event('input')); break;
     case 'addp1': addActress(S.detailId, el.getAttribute('data-name')); break;
@@ -959,7 +1026,7 @@ document.addEventListener('submit', function (e) {
     splitNames(v).forEach(function (n) { if (cur.indexOf(n) < 0) cur.push(n); });
     var p = {}; p[key] = joinNames(cur); update(it.id, p);
   }
-  if (kind === 'bulkadd') { bulkAdd(splitNames(v)); return; }
+  if (kind === 'bulkadd') { if (S.bulkKind === 'series') bulkSetSeries(v); else bulkAdd(splitNames(v)); return; }
   if (kind === 'pin') {
     call('apiChangePin', S.pin, v).then(function (r) {
       if (r.ok) { S.pin = v; LS.set('pin', v); toast('PINを変更しました'); f.reset(); } else toast(r.error || '変更できませんでした');

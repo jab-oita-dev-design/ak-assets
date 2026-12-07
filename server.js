@@ -88,6 +88,9 @@ function api_(body) {
     case 'setFolderMap': return apiSetFolderMap(pin, body.map);
     case 'setFace': return apiSetFace(pin, body.name, body.id);
     case 'wikiCheck': return apiWikiCheck(pin, body.names);
+    case 'bulkSetSeries': return apiBulkSetSeries(pin, body.ids, body.name);
+    case 'renameSeries': return apiRenameSeries(pin, body.from, body.to);
+    case 'renamePerformer': return apiRenamePerformer(pin, body.from, body.to);
     default: return { ok: false, error: '不明な操作です' };
   }
 }
@@ -463,6 +466,78 @@ function apiSetFace(pin, name, id) {
   if (id) faces[name] = String(id).slice(0, 200); else delete faces[name];
   P_().setProperty('PERF_FACES', JSON.stringify(faces));
   return { ok: true, faces: faces };
+}
+
+/* ---------- シリーズ・出演者のまとめて変更 ---------- */
+// 作品の行をまとめて書き換える共通処理（fn が true を返した行だけ更新日時を付ける）
+function editRows_(fn) {
+  const lock = L_();
+  lock.waitLock(30000);
+  try {
+    const sheet = getSheet_();
+    const rows = readRows_(sheet);
+    const now = new Date().toISOString();
+    let n = 0;
+    rows.forEach(function (r) { if (r.deleted === '1') return; if (fn(r)) { r.updatedAt = now; n++; } });
+    if (n) writeRows_(sheet, rows);
+    return n;
+  } finally {
+    lock.releaseLock();
+  }
+}
+function seriesOfRow_(r) { return r.seriesManual === '-' ? '' : String(r.seriesManual || r.series || '').trim(); }
+// まとめて登録：選んだ作品のシリーズ名を上書き
+function apiBulkSetSeries(pin, ids, name) {
+  const ng = checkPin_(pin);
+  if (ng) return ng;
+  name = String(name || '').trim().slice(0, 100);
+  if (!Array.isArray(ids) || !ids.length || !name) return { ok: false, error: '作品かシリーズ名が選ばれていません' };
+  const want = {};
+  ids.forEach(function (id) { want[id] = true; });
+  const n = editRows_(function (r) { if (!want[r.id] || r.seriesManual === name) return false; r.seriesManual = name; return true; });
+  return { ok: true, updated: n };
+}
+// シリーズ名の変更（to が空なら削除＝「-」にして自動のシリーズ名にも戻らないようにする）
+function apiRenameSeries(pin, from, to) {
+  const ng = checkPin_(pin);
+  if (ng) return ng;
+  from = String(from || '').trim(); to = String(to || '').trim().slice(0, 100);
+  if (!from) return { ok: false, error: 'シリーズ名がありません' };
+  const n = editRows_(function (r) { if (seriesOfRow_(r) !== from) return false; r.seriesManual = to || '-'; return true; });
+  return { ok: true, updated: n };
+}
+// 出演者名の変更（to が空なら削除）。お気に入り・顔写真・フォルダの振り分けも合わせる
+function apiRenamePerformer(pin, from, to) {
+  const ng = checkPin_(pin);
+  if (ng) return ng;
+  from = String(from || '').trim(); to = String(to || '').trim().slice(0, 100);
+  if (!from) return { ok: false, error: '出演者名がありません' };
+  const n = editRows_(function (r) {
+    const cur = String(r.actresses || '').split(/[、,]/).map(function (x) { return x.trim(); }).filter(String);
+    const k = cur.indexOf(from);
+    if (k < 0) return false;
+    cur.splice(k, 1);
+    if (to && cur.indexOf(to) < 0) cur.splice(k, 0, to);
+    r.actresses = cur.join('、');
+    return true;
+  });
+  const props = P_();
+  let fav = [];
+  try { fav = JSON.parse(props.getProperty('FAV_PERFORMERS') || '[]'); } catch (e) {}
+  const fk = fav.indexOf(from);
+  if (fk >= 0) { fav.splice(fk, 1); if (to && fav.indexOf(to) < 0) fav.push(to); props.setProperty('FAV_PERFORMERS', JSON.stringify(fav)); }
+  const faces = jsonProp_('PERF_FACES');
+  if (faces[from]) { if (to && !faces[to]) faces[to] = faces[from]; delete faces[from]; props.setProperty('PERF_FACES', JSON.stringify(faces)); }
+  const map = jsonProp_('FOLDER_MAP');
+  let mapChanged = false;
+  Object.keys(map).forEach(function (t) {
+    const m = map[t];
+    if (m.type !== 'performer' || String(m.name || t).trim() !== from) return;
+    if (to) m.name = to; else delete map[t]; // 削除したら振り分けも「何もしない」に
+    mapChanged = true;
+  });
+  if (mapChanged) props.setProperty('FOLDER_MAP', JSON.stringify(map));
+  return { ok: true, updated: n };
 }
 
 /* ---------- wiki（sougouwiki）に出演者ページがあるか確認 ---------- */
