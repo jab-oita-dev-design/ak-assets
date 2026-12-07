@@ -203,3 +203,31 @@ textarea.inp{height:auto;padding:12px 14px;resize:vertical;width:100%}
 .seg2 button{border:0;background:#fff;padding:7px 14px;font-size:13px;color:var(--sub);min-height:36px}
 .seg2 button.on{background:var(--accent);color:#fff;font-weight:700}
 .btn.danger{color:#A8283A;border-color:#F1C9D2}
+
+/* タグで絞り込むボタン */
+.tagbar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 14px}
+.tchip{border:1px solid var(--line2);background:#fff;border-radius:16px;padding:5px 12px;font-size:13px;color:var(--sub);min-height:34px;display:inline-flex;align-items:center;gap:5px}
+.tchip small{font-size:11px;color:var(--muted)}
+.tchip.on{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:700}
+.tchip.on small{color:rgba(255,255,255,.85)}
+.tchip.clear{border-color:var(--accent);color:var(--accent);font-weight:700}
+.tchip.more{border-style:dashed}
+/* 自動タグ（詳細画面） */
+.chip.auto{background:#EEF4FB;color:#2F5D8A}
+.chip.auto small{font-size:10px;border:1px solid #BFD3E8;border-radius:8px;padding:0 5px;margin-left:4px}
+/* 自動タグのルール（設定） */
+.trules{display:flex;flex-direction:column;gap:8px;max-height:340px;overflow:auto}
+.trule{display:grid;grid-template-columns:1.4fr auto 1fr auto;gap:8px;align-items:center}
+.trule .arrow{color:var(--muted)}
+@media (max-width:600px){.trule{grid-template-columns:1fr auto}.trule .arrow{display:none}}
+/* おすすめの5本 */
+.recogrid{grid-template-columns:repeat(5,minmax(0,1fr)) !important}
+@media (max-width:899px){.recogrid{grid-template-columns:repeat(2,minmax(0,1fr)) !important}}
+
+/* iPad横向きなど：上部のボタンが増えても1行に収める */
+@media (min-width:900px) and (max-width:1250px){
+  .top h1{flex:1 1 0;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .top .search{width:160px}
+  .top .btn{padding:0 12px;font-size:13px}
+  .top #sort,.top #ssort{width:132px;font-size:13px}
+}

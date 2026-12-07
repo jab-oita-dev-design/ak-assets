@@ -91,6 +91,7 @@ function api_(body) {
     case 'bulkSetSeries': return apiBulkSetSeries(pin, body.ids, body.name);
     case 'renameSeries': return apiRenameSeries(pin, body.from, body.to);
     case 'renamePerformer': return apiRenamePerformer(pin, body.from, body.to);
+    case 'setTagRules': return apiSetTagRules(pin, body.rules);
     default: return { ok: false, error: '不明な操作です' };
   }
 }
@@ -326,6 +327,7 @@ function apiGetAll(pin) {
     favPerformers: JSON.parse(props.getProperty('FAV_PERFORMERS') || '[]'),
     folderMap: jsonProp_('FOLDER_MAP'),
     faces: jsonProp_('PERF_FACES'),
+    tagRules: jsonProp_('TAG_RULES'),
     lastImport: props.getProperty('LAST_IMPORT') || '',
     hasDmm: hasDmmKeys_(),
     searchUrls: SEARCH_URLS
@@ -466,6 +468,23 @@ function apiSetFace(pin, name, id) {
   if (id) faces[name] = String(id).slice(0, 200); else delete faces[name];
   P_().setProperty('PERF_FACES', JSON.stringify(faces));
   return { ok: true, faces: faces };
+}
+
+/* ---------- 自動タグのルール（判定は画面側で行う） ---------- */
+function apiSetTagRules(pin, data) {
+  const ng = checkPin_(pin);
+  if (ng) return ng;
+  const list = data && Array.isArray(data.rules) ? data.rules : [];
+  const rules = list.slice(0, 200).map(function (r) {
+    return {
+      words: (Array.isArray(r.words) ? r.words : []).map(function (w) { return String(w).trim().slice(0, 50); }).filter(String).slice(0, 20),
+      tag: String(r.tag || '').trim().slice(0, 50)
+    };
+  }).filter(function (r) { return r.words.length && r.tag; });
+  const json = JSON.stringify({ rules: rules });
+  if (json.length > 8500) return { ok: false, error: 'ルールが多すぎて保存できません。少し減らしてください' };
+  P_().setProperty('TAG_RULES', json);
+  return { ok: true, count: rules.length };
 }
 
 /* ---------- シリーズ・出演者のまとめて変更 ---------- */

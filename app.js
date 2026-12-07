@@ -43,7 +43,8 @@ var ACTIONS = {
   apiWikiCheck: ['wikiCheck', ['pin', 'names']],
   apiBulkSetSeries: ['bulkSetSeries', ['pin', 'ids', 'name']],
   apiRenameSeries: ['renameSeries', ['pin', 'from', 'to']],
-  apiRenamePerformer: ['renamePerformer', ['pin', 'from', 'to']]
+  apiRenamePerformer: ['renamePerformer', ['pin', 'from', 'to']],
+  apiSetTagRules: ['setTagRules', ['pin', 'rules']]
 };
 function call(fn) {
   var args = Array.prototype.slice.call(arguments, 1);
@@ -169,7 +170,7 @@ function showLoading(on) {
   if (on) { $('lock').classList.add('hidden'); }
 }
 function applyData(r) {
-  S.items = r.items || []; S.favP = r.favPerformers || []; S.folderMap = r.folderMap || {}; S.faces = r.faces || {}; S.lastImport = r.lastImport || '';
+  S.items = r.items || []; S.favP = r.favPerformers || []; S.folderMap = r.folderMap || {}; S.faces = r.faces || {}; S.tagRules = (r.tagRules && r.tagRules.rules) || []; S._at = {}; S.lastImport = r.lastImport || '';
   S.hasDmm = !!r.hasDmm; S.urls = r.searchUrls || {}; S.urls.unext = 'https://app.hnext.jp/search?freeword={q}'; // H-NEXTの検索ページ
 }
 
@@ -197,13 +198,34 @@ function baseItems(v) {
   if (v.t === 'performer') return a.filter(function (i) { return splitNames(i.actresses).indexOf(v.name) >= 0; });
   if (v.t === 'seriesOne') return a.filter(function (i) { return seriesOf(i) === v.name; });
   if (v.t === 'noActor') return a.filter(function (i) { return !i.actresses; });
-  if (v.t === 'tag') return a.filter(function (i) { return splitNames(i.tags).indexOf(v.name) >= 0; });
+  if (v.t === 'tag') return a.filter(function (i) { return allTags(i).indexOf(v.name) >= 0; });
   if (v.t === 'soon') return a.filter(function (i) { var d = daysLeft(i); return d !== null && d <= 7; });
   return a;
 }
+/* ===== 自動タグ（タイトルのキーワードで付くタグ） ===== */
+// ルールは [{ words: ['人妻','若妻'], tag: '人妻' }, ...]。作品ごとに結果を覚えておく
+function autoTags(i) {
+  var rules = S.tagRules || [];
+  if (!rules.length) return [];
+  S._at = S._at || {};
+  var key = i.id + '|' + (i.title || '') + '|' + (i.tags || '');
+  if (S._at[key]) return S._at[key];
+  var t = norm(i.title), manual = splitNames(i.tags), out = [];
+  rules.forEach(function (r) {
+    if (!r.tag || out.indexOf(r.tag) >= 0 || manual.indexOf(r.tag) >= 0) return;
+    if ((r.words || []).some(function (w) { var k = norm(w); return k && t.indexOf(k) >= 0; })) out.push(r.tag);
+  });
+  return (S._at[key] = out);
+}
+function allTags(i) { return splitNames(i.tags).concat(autoTags(i)); }
+function matchTags(i) {
+  if (!S.tagSel || !S.tagSel.length) return true;
+  var at = allTags(i);
+  return S.tagSel.every(function (t) { return at.indexOf(t) >= 0; });
+}
 function matchQ(i, q) {
   if (!q) return true;
-  var hay = [i.title, i.actresses, i.cid, hinban(i), i.tags, i.maker, seriesOf(i), i.memo].join(' ').toLowerCase();
+  var hay = [i.title, i.actresses, i.cid, hinban(i), i.tags, autoTags(i).join(' '), i.maker, seriesOf(i), i.memo].join(' ').toLowerCase();
   return q.toLowerCase().split(/\s+/).every(function (w) { return hay.indexOf(w) >= 0; });
 }
 function sortItems(a) {
@@ -294,16 +316,34 @@ function topBar(title, placeholder, extra) {
     '<span class="search qwrap' + (S.q ? ' has' : '') + '"><input id="q" class="inp" type="search" aria-label="検索" placeholder="' + esc(placeholder) + '" value="' + esc(S.q) + '">' +
     '<button type="button" class="qclear" data-act="qclear" aria-label="検索の文字を消す">×</button></span>' + (extra || '') + '</div>';
 }
+// 一覧の上のタグのボタン（作品数の多い順。複数選ぶと「全部を含む作品」に絞り込み）
+function tagChipsHtml(list) {
+  var cnt = {};
+  list.forEach(function (i) { allTags(i).forEach(function (t) { cnt[t] = (cnt[t] || 0) + 1; }); });
+  (S.tagSel || []).forEach(function (t) { if (!cnt[t]) cnt[t] = 0; });
+  var tags = Object.keys(cnt).sort(function (a, b) { return cnt[b] - cnt[a] || a.localeCompare(b, 'ja'); });
+  if (!tags.length) return '';
+  var max = S.tagMore ? tags.length : 20;
+  var sel = S.tagSel || [];
+  return '<div class="tagbar">' + (sel.length ? '<button class="tchip clear" data-act="tagclear">解除</button>' : '<span class="psub">タグで絞り込む：</span>') +
+    tags.slice(0, max).map(function (t) {
+      var on = sel.indexOf(t) >= 0;
+      return '<button class="tchip' + (on ? ' on' : '') + '" data-act="tagsel" data-name="' + esc(t) + '" aria-pressed="' + on + '">' + esc(t) + '<small>' + cnt[t] + '</small></button>';
+    }).join('') +
+    (tags.length > 20 ? '<button class="tchip more" data-act="tagmore">' + (S.tagMore ? '閉じる' : 'もっと見る（' + (tags.length - 20) + '）') + '</button>' : '') + '</div>';
+}
 function renderList() {
   var v = S.view;
-  var items = sortItems(baseItems(v).filter(function (i) { return matchQ(i, S.q); }));
+  var before = baseItems(v).filter(function (i) { return matchQ(i, S.q); });
+  var items = sortItems(before.filter(matchTags));
   var h = mobileNav();
   var sortSel = '<select id="sort" class="inp" aria-label="並び替え">' +
-    [['added', '追加日が新しい順'], ['end', '配信終了が近い順'], ['release', '発売日が新しい順'], ['title', 'タイトル順']].map(function (o) { return window.innerWidth < 900 ? [o[0], o[1].replace('が新しい順', '順').replace('が近い順', '順')] : o; }).map(function (o) {
+    [['added', '追加日が新しい順'], ['end', '配信終了が近い順'], ['release', '発売日が新しい順'], ['title', 'タイトル順']].map(function (o) { return window.innerWidth < 1250 ? [o[0], o[1].replace('が新しい順', '順').replace('が近い順', '順')] : o; }).map(function (o) {
       return '<option value="' + o[0] + '"' + (S.sort === o[0] ? ' selected' : '') + '>' + o[1] + '</option>';
     }).join('') + '</select>';
-  h += topBar(viewTitle(), window.innerWidth < 900 ? 'タイトル・出演者で検索' : 'タイトル・出演者・品番で検索', '<button class="btn' + (S.selMode ? ' pri' : '') + '" data-act="selmode">' + (S.selMode ? '選択を終える' : 'まとめて登録') + '</button><button class="btn" data-act="random">' + ICON.dice + '今日の1本</button>' + sortSel);
+  h += topBar(viewTitle(), window.innerWidth < 1250 ? 'タイトル・出演者で検索' : 'タイトル・出演者・品番で検索', '<button class="btn' + (S.selMode ? ' pri' : '') + '" data-act="selmode">' + (S.selMode ? '選択を終える' : 'まとめて登録') + '</button><button class="btn" data-act="random">' + ICON.dice + '今日の1本</button><button class="btn" data-act="reco">おすすめの5本</button>' + sortSel);
   S.visibleIds = items.slice(0, S.limit || 120).map(function (x) { return x.id; });
+  if (v.t !== 'tag') h += tagChipsHtml(before);
 
   if (v.t === 'performer') {
     var fav = S.favP.indexOf(v.name) >= 0;
@@ -344,7 +384,7 @@ function renderList() {
   if (!S.items.length) {
     h += '<div class="empty"><b>まだ作品がありません</b><div>iPhoneやiPadのSafariで購入済みページやマイリストを開き、共有ボタンから「エンジェルキッスに取り込む」を選んでください。</div></div>';
   } else if (!items.length) {
-    h += '<div class="empty"><div>' + (S.q ? 'ライブラリには見つかりませんでした' : 'この分類の作品はまだありません') + '</div>' +
+    h += '<div class="empty"><div>' + (S.q || (S.tagSel || []).length ? 'ライブラリには見つかりませんでした' : 'この分類の作品はまだありません') + '</div>' +
       (S.q ? '<div class="row"><button class="btn" data-act="search" data-kind="fanza" data-q="' + esc(S.q) + '">FANZAで探す</button><button class="btn" data-act="search" data-kind="unext" data-q="' + esc(S.q) + '">U-NEXTで探す</button></div>' : '') + '</div>';
   } else {
     h += '<div class="grid">' + items.slice(0, S.limit || 120).map(cardHtml).join('') + '</div>';
@@ -751,6 +791,9 @@ function renderDetail() {
     '<div class="box"><b style="font-size:14px">タグ</b>' + (tags.length ? '<div class="chips">' + tags.map(function (t) {
       return '<span class="chip"><button data-act="gotag" data-name="' + esc(t) + '" style="border:0;background:none;color:inherit;padding:0;min-height:36px">' + esc(t) + '</button><button class="x" data-act="deltag" data-name="' + esc(t) + '" aria-label="' + esc(t) + 'を外す">×</button></span>';
     }).join('') + '</div>' : '') +
+    (autoTags(i).length ? '<div class="chips">' + autoTags(i).map(function (t) {
+      return '<span class="chip auto"><button data-act="gotag" data-name="' + esc(t) + '" style="border:0;background:none;color:inherit;padding:0;min-height:36px">' + esc(t) + '</button><small>自動</small></span>';
+    }).join('') + '</div>' : '') +
     '<form class="addrow" data-form="addtag"><input class="inp" name="v" placeholder="タグを追加" aria-label="タグ"><button class="btn ghost" type="submit">追加</button></form></div>' +
     '<label class="lbl" style="display:flex;flex-direction:column;gap:6px">シリーズ名' + (i.series && !i.seriesManual ? '（自動：' + esc(i.series) + '）' : '') +
     '<input class="inp" data-field="seriesManual" value="' + esc(i.seriesManual === '-' ? '' : i.seriesManual) + '" placeholder="' + esc(i.series || '手動でシリーズにまとめる場合に入力') + '"></label>' +
@@ -794,6 +837,49 @@ function pickRandom() {
   for (var k = 0; k < 5; k++) { p = c[Math.floor(Math.random() * c.length)]; if (!prev || p.id !== prev || c.length === 1) break; }
   S.rnd.pick = p.id;
 }
+/* ===== おすすめの5本 ===== */
+// ★お気に入りの作品・お気に入り出演者と、出演者・シリーズ・タグが共通する作品から5本
+function pickReco() {
+  var seeds = S.items.filter(function (i) { return i.appFav; });
+  var perf = {}, ser = {}, tg = {};
+  S.favP.forEach(function (n) { perf[n] = 1; });
+  seeds.forEach(function (i) {
+    splitNames(i.actresses).forEach(function (n) { perf[n] = 1; });
+    if (seriesOf(i)) ser[seriesOf(i)] = 1;
+    allTags(i).forEach(function (t) { tg[t] = 1; });
+  });
+  var pool = [];
+  S.items.forEach(function (i) {
+    if (i.appFav) return;
+    var sc = 0;
+    splitNames(i.actresses).forEach(function (n) { if (perf[n]) sc += 3; });
+    if (seriesOf(i) && ser[seriesOf(i)]) sc += 2;
+    allTags(i).forEach(function (t) { if (tg[t]) sc += 1; });
+    if (sc > 0) pool.push({ i: i, w: sc });
+  });
+  var out = [];
+  while (out.length < 5 && pool.length) {
+    var total = pool.reduce(function (a, x) { return a + x.w; }, 0), r = Math.random() * total, k = 0;
+    while (k < pool.length - 1 && r > pool[k].w) { r -= pool[k].w; k++; }
+    out.push(pool[k].i.id); pool.splice(k, 1);
+  }
+  // お気に入りが少ないうちは、残りを全作品からランダムで補う
+  var rest = S.items.filter(function (i) { return out.indexOf(i.id) < 0 && !i.appFav; });
+  if (rest.length + out.length < 5) rest = rest.concat(S.items.filter(function (i) { return out.indexOf(i.id) < 0 && i.appFav; }));
+  while (out.length < 5 && rest.length) { var j = Math.floor(Math.random() * rest.length); out.push(rest[j].id); rest.splice(j, 1); }
+  S.reco = out;
+}
+function openReco() { S.modal = 'reco'; pickReco(); renderReco(); }
+function renderReco() {
+  var list = (S.reco || []).map(getItem).filter(Boolean);
+  var h = '<div class="overlay" data-act="overlay"><section class="sheet" role="dialog" aria-label="おすすめの5本" style="display:flex;flex-direction:column;gap:16px">' +
+    '<button class="close" data-act="close" aria-label="閉じる">' + ICON.close + '</button>' +
+    '<div><h2 style="margin:0 0 4px;font-size:22px">おすすめの5本</h2><span class="psub">★お気に入りの作品やお気に入り出演者と、出演者・シリーズ・タグが共通する作品から選んでいます</span></div>' +
+    '<div class="seg2" style="align-self:flex-start"><button data-act="random">今日の1本</button><button class="on">おすすめの5本</button></div>' +
+    (list.length ? '<div class="grid recogrid">' + list.map(cardHtml).join('') + '</div>' : '<div class="empty">作品がまだありません。</div>') +
+    '<button class="btn ghost" data-act="rerollreco" style="min-height:52px;align-self:center;padding:0 32px">別の5本を選ぶ</button></section></div>';
+  $('modal').innerHTML = h;
+}
 function openRandom() { S.modal = 'random'; pickRandom(); renderRandom(); }
 function renderRandom() {
   var r = S.rnd; var p = r.pick ? getItem(r.pick) : null;
@@ -802,6 +888,7 @@ function renderRandom() {
   var h = '<div class="overlay" data-act="overlay"><section class="sheet narrow" role="dialog" aria-label="今日の1本" style="display:flex;flex-direction:column;gap:18px">' +
     '<button class="close" data-act="close" aria-label="閉じる">' + ICON.close + '</button>' +
     '<div><h2 style="margin:0 0 4px;font-size:22px">今日の1本</h2><span class="psub">条件を選んで、ライブラリからおまかせで1本選びます</span></div>' +
+    '<div class="seg2" style="align-self:flex-start"><button class="on">今日の1本</button><button data-act="reco">おすすめの5本</button></div>' +
     '<div class="opts">' + opt('fav', '★ お気に入りから', r.fav) +
     opt('FANZA', 'FANZAのみ', r.svc === 'FANZA') + opt('UNEXT', 'U-NEXTのみ', r.svc === 'UNEXT') + opt('soon', '配信終了が近い作品を優先', r.soon) + '</div>' +
     '<select id="rperf" class="inp" aria-label="出演者で絞る"><option value="">出演者で絞る（指定なし）</option>' +
@@ -823,6 +910,19 @@ function renderRandom() {
 }
 
 /* ===== 設定 ===== */
+function ruleRowHtml(r) {
+  return '<div class="trule"><input class="inp" name="w" value="' + esc((r.words || []).join('、')) + '" placeholder="タイトルに含まれる言葉（例：人妻、若妻）" aria-label="タイトルに含まれる言葉">' +
+    '<span class="arrow">→</span><input class="inp" name="t" value="' + esc(r.tag || '') + '" placeholder="付けるタグ（例：人妻）" aria-label="付けるタグ">' +
+    '<button type="button" class="btn ghost danger" data-act="delrule" aria-label="このルールを消す">削除</button></div>';
+}
+// 自動タグのルール（タイトルにこの言葉が入っていたら、このタグを付ける）
+function tagRulesHtml() {
+  var rules = S.tagRules && S.tagRules.length ? S.tagRules : [{}];
+  return '<form class="setrow" data-form="tagrules"><b>自動タグのルール</b>' +
+    '<span class="psub">タイトルに言葉が含まれている作品へ、自動でタグを付けます（ひらがな・カタカナ、全角・半角の違いは無視します）。言葉は「、」で区切って複数入れられます。今ある作品にもすぐ反映されます。</span>' +
+    '<div id="trules" class="trules">' + rules.map(ruleRowHtml).join('') + '</div>' +
+    '<div class="opts"><button type="button" class="btn ghost" data-act="addrule">＋ ルールを追加</button><button class="btn pri" type="submit">保存</button></div></form>';
+}
 // マイリストのフォルダ（タグ）を、出演者・シリーズとして使う設定
 function folderMapHtml() {
   var cnt = {};
@@ -854,6 +954,7 @@ function openSettings() {
     '<div class="setrow"><label class="toggle">サムネイルをぼかす<input type="checkbox" data-act="blur"' + (S.blur ? ' checked' : '') + '></label><span class="psub">iPadでは、サムネイルを1回押すと数秒だけ表示され、もう一度押すと詳細が開きます。</span></div>' +
     '<div class="setrow"><b>出演者の自動取得（FANZA）</b><span class="psub">' + (S.hasDmm ? 'DMMのAPIが設定されています。未取得の作品をまとめて取得できます（1回40件まで）。' : 'DMMのAPIが未設定です。手順書の「出演者の自動取得」を参照してください。') + '</span>' +
     (S.hasDmm ? '<button class="btn" data-act="enrich">未取得の作品をまとめて取得</button>' : '') + '</div>' +
+    tagRulesHtml() +
     folderMapHtml() +
     '<form class="setrow" data-form="pin"><b>PINの変更</b><div class="addrow"><input class="inp" name="v" type="password" inputmode="numeric" placeholder="新しいPIN（4〜8桁の数字）" aria-label="新しいPIN"><button class="btn ghost" type="submit">変更</button></div></form>' +
     '<div class="setrow"><b>データ</b><span class="psub">登録作品：' + S.items.length + '件　／　最終取り込み：' + (S.lastImport ? esc(new Date(S.lastImport).toLocaleString('ja-JP')) : 'まだありません') + '</span>' +
@@ -967,6 +1068,16 @@ document.addEventListener('click', function (e) {
       call('apiTogglePerformer', S.pin, name).then(function (r) { if (r.ok) S.favP = r.favPerformers; }).catch(function () { toast('保存できませんでした'); });
       break;
     case 'random': openRandom(); break;
+    case 'reco': openReco(); break;
+    case 'rerollreco': pickReco(); renderReco(); break;
+    case 'tagsel':
+      var tn = el.getAttribute('data-name'); S.tagSel = S.tagSel || [];
+      var tk = S.tagSel.indexOf(tn); if (tk >= 0) S.tagSel.splice(tk, 1); else S.tagSel.push(tn);
+      S.limit = 0; render(); break;
+    case 'tagclear': S.tagSel = []; S.limit = 0; render(); break;
+    case 'tagmore': S.tagMore = !S.tagMore; render(); break;
+    case 'addrule': $('trules').insertAdjacentHTML('beforeend', ruleRowHtml({})); break;
+    case 'delrule': var rr = el.closest('.trule'); if (rr) rr.parentNode.removeChild(rr); break;
     case 'reroll': pickRandom(); renderRandom(); break;
     case 'ropt':
       var rk = el.getAttribute('data-k');
@@ -1003,6 +1114,20 @@ document.addEventListener('submit', function (e) {
   var f = e.target; var kind = f.getAttribute('data-form'); if (!kind) return;
   if (kind === 'freesearch') { e.preventDefault(); return; } // Enterでは何もしない（ボタンで選ぶ）
   e.preventDefault();
+  if (kind === 'tagrules') {
+    var rules = [];
+    Array.prototype.forEach.call(f.querySelectorAll('.trule'), function (row) {
+      var words = splitNames(row.querySelector('[name=w]').value), tag = row.querySelector('[name=t]').value.trim();
+      if (words.length && tag) rules.push({ words: words, tag: tag });
+    });
+    S.tagRules = rules; S._at = {};
+    toast('保存しています…');
+    call('apiSetTagRules', S.pin, { rules: rules }).then(function (r) {
+      toast(r.ok ? '自動タグのルールを保存しました（' + rules.length + '件）' : (r.error || '保存できませんでした'));
+    }).catch(function () { toast('保存できませんでした。通信状態を確認してください'); });
+    render();
+    return;
+  }
   if (kind === 'foldermap') {
     var map = {};
     Array.prototype.forEach.call(f.querySelectorAll('select[data-tag]'), function (sel) {
