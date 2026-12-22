@@ -613,8 +613,8 @@ function seriesGroups() {
   });
 }
 function renderSeries() {
-  // 1本だけのシリーズは一覧に出さない（検索したときは出す）
-  var list = seriesGroups().filter(function (g) { return S.q ? g.name.toLowerCase().indexOf(S.q.toLowerCase()) >= 0 : g.total >= 2; });
+  // 5本未満のシリーズは一覧に出さない（検索したときは出す）
+  var list = seriesGroups().filter(function (g) { return S.q ? g.name.toLowerCase().indexOf(S.q.toLowerCase()) >= 0 : g.total >= 5; });
   var sort = S.ssort || 'count';
   list.sort(function (a, b) {
     if (sort === 'name') return a.name.localeCompare(b.name, 'ja');
@@ -622,7 +622,7 @@ function renderSeries() {
   });
   var sel = '<select id="ssort" class="inp" aria-label="並び替え"><option value="count"' + (sort === 'count' ? ' selected' : '') + '>作品数が多い順</option><option value="name"' + (sort === 'name' ? ' selected' : '') + '>名前順</option></select>';
   var h = topBar('シリーズ', 'シリーズ名で検索', sel);
-  h += '<p style="margin:0 0 14px;font-size:13px;color:var(--muted)">作品情報から自動でまとめます（2本以上のシリーズを表示。1本だけのものは検索すると出ます）。詳細画面の「シリーズ名」で手動でも設定できます。</p>';
+  h += '<p style="margin:0 0 14px;font-size:13px;color:var(--muted)">作品情報から自動でまとめます（5本以上のシリーズを表示。それより少ないものは検索すると出ます）。詳細画面の「シリーズ名」で手動でも設定できます。</p>';
   if (!list.length) {
     h += '<div class="empty">シリーズの情報がまだありません。</div>';
   } else {
