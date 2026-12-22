@@ -260,7 +260,7 @@ function sameView(a, b) { return a.t === b.t && a.s === b.s && a.f === b.f && a.
 function renderSide() {
   var h = '<div class="brand">' + MARK(34, 24) + '<div class="brand-txt"><span class="wordmark" style="font-size:19px">ANGEL KISS</span><span class="kana">エンジェルキッス</span></div></div>';
   NAV_TOP.forEach(function (n) {
-    var v = { t: n[0] }; var c = n[0] === 'series' ? seriesGroups().length : n[0] === 'performers' ? performers().length : count(v);
+    var v = { t: n[0] }; var c = n[0] === 'series' ? seriesGroups().filter(function (g) { return g.total >= SERIES_MIN; }).length : n[0] === 'performers' ? performers().length : count(v);
     h += navBtn(v, n[1], c, '');
   });
   h += '<div class="grp">' + svcBadge('FANZA') + '</div>';
@@ -599,6 +599,7 @@ function renderPerformers() {
 }
 
 /* ===== シリーズ ===== */
+var SERIES_MIN = 5; // シリーズ一覧に出す最低本数
 function seriesGroups() {
   var map = {};
   S.items.forEach(function (i) {
@@ -614,7 +615,7 @@ function seriesGroups() {
 }
 function renderSeries() {
   // 5本未満のシリーズは一覧に出さない（検索したときは出す）
-  var list = seriesGroups().filter(function (g) { return S.q ? g.name.toLowerCase().indexOf(S.q.toLowerCase()) >= 0 : g.total >= 5; });
+  var list = seriesGroups().filter(function (g) { return S.q ? g.name.toLowerCase().indexOf(S.q.toLowerCase()) >= 0 : g.total >= SERIES_MIN; });
   var sort = S.ssort || 'count';
   list.sort(function (a, b) {
     if (sort === 'name') return a.name.localeCompare(b.name, 'ja');
