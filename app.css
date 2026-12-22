@@ -237,3 +237,12 @@ textarea.inp{height:auto;padding:12px 14px;resize:vertical;width:100%}
 /* まとめて操作：削除ボタン */
 .bulkdel{display:flex;justify-content:flex-end;border-top:1px solid var(--line);padding-top:8px}
 .bulkdel .btn[disabled]{opacity:.5}
+
+/* wiki：出演者の候補 */
+.btn.small{min-height:36px;font-size:12px;padding:0 10px}
+.wfind{display:flex;flex-direction:column;gap:8px}
+.wfind:empty{display:none}
+.wcand{border:1px solid var(--line);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:6px;background:#fff}
+.wcand b{font-size:15px}
+.wcand small{margin-left:8px;font-size:11px;color:var(--muted)}
+.wsnip{font-size:12px;color:var(--sub);line-height:1.5}

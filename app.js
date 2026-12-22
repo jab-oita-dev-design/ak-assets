@@ -45,7 +45,9 @@ var ACTIONS = {
   apiRenameSeries: ['renameSeries', ['pin', 'from', 'to']],
   apiRenamePerformer: ['renamePerformer', ['pin', 'from', 'to']],
   apiSetTagRules: ['setTagRules', ['pin', 'rules']],
-  apiBulkDelete: ['bulkDelete', ['pin', 'ids']]
+  apiBulkDelete: ['bulkDelete', ['pin', 'ids']],
+  apiSetWikiPage: ['setWikiPage', ['pin', 'name', 'page']],
+  apiWikiFind: ['wikiFind', ['pin', 'title']]
 };
 function call(fn) {
   var args = Array.prototype.slice.call(arguments, 1);
@@ -171,7 +173,7 @@ function showLoading(on) {
   if (on) { $('lock').classList.add('hidden'); }
 }
 function applyData(r) {
-  S.items = r.items || []; S.favP = r.favPerformers || []; S.folderMap = r.folderMap || {}; S.faces = r.faces || {}; S.tagRules = (r.tagRules && r.tagRules.rules) || []; S._at = {}; S.lastImport = r.lastImport || '';
+  S.items = r.items || []; S.favP = r.favPerformers || []; S.folderMap = r.folderMap || {}; S.faces = r.faces || {}; S.tagRules = (r.tagRules && r.tagRules.rules) || []; S._at = {}; S.wikiPages = r.wikiPages || {}; S.lastImport = r.lastImport || '';
   S.hasDmm = !!r.hasDmm; S.urls = r.searchUrls || {}; S.urls.unext = 'https://app.hnext.jp/search?freeword={q}'; // H-NEXTの検索ページ
 }
 
@@ -360,6 +362,7 @@ function renderList() {
       '<button class="btn ghost" data-act="search" data-kind="fanza" data-q="' + esc(v.name) + '">FANZAで探す</button>' +
       '<button class="btn ghost" data-act="search" data-kind="unext" data-q="' + esc(v.name) + '">U-NEXTで探す</button>' +
       '<button class="btn ghost" data-act="view" data-v="' + esc(JSON.stringify({ t: 'performers' })) + '">出演者一覧に戻る</button>' +
+      '<button class="btn ghost" data-act="setwiki" data-name="' + esc(v.name) + '">' + ((S.wikiPages || {})[v.name] ? 'wikiページ：登録済み' : 'wikiページを設定') + '</button>' +
       '<button class="btn ghost" data-act="renperf" data-name="' + esc(v.name) + '">名前を変更</button>' +
       '<button class="btn ghost danger" data-act="delperf" data-name="' + esc(v.name) + '">出演者を削除</button></div>';
   }
@@ -718,6 +721,46 @@ function wikiTitleKey(title) {
   var t = String(title || '').replace(/【[^】]*】|\[[^\]]*\]|［[^］]*］/g, ' ').replace(/(…|\.\.\.)+$/, '').replace(/\s+/g, ' ').trim();
   return Array.from(t).slice(0, 20).join('').trim() || String(title || '').slice(0, 20);
 }
+// 出演者のwikiページのURL（登録したページ → 自動で見つけたページ → なければ名前で検索）
+function wikiUrlFor(n) {
+  var p = (S.wikiPages || {})[n];
+  if (!p) { var w = S.wikiOk[n]; p = typeof w === 'string' ? w : w === true ? n : w === false ? '' : n; }
+  return p ? WIKI + 'd/' + eucjp(p) : WIKI + 'search?keywords=' + eucjp(n);
+}
+// 貼り付けられたwikiのURLからページ名を取り出す（URLの中は古い文字の方式なので変換して読む）
+function wikiPageFromInput(v) {
+  v = String(v || '').trim();
+  var m = v.match(/\/d\/([^?#\s]+)/);
+  if (!m) return v;
+  var enc = m[1], bytes = [];
+  for (var k = 0; k < enc.length; k++) {
+    if (enc[k] === '%' && /^[0-9a-fA-F]{2}$/.test(enc.substr(k + 1, 2))) { bytes.push(parseInt(enc.substr(k + 1, 2), 16)); k += 2; }
+    else bytes.push(enc.charCodeAt(k) & 255);
+  }
+  try { return new TextDecoder('euc-jp').decode(new Uint8Array(bytes)).replace(/\+/g, ' ').trim(); } catch (e) { return decodeURIComponent(enc); }
+}
+function saveWikiPage(name, page) {
+  S.wikiPages = S.wikiPages || {};
+  if (page) S.wikiPages[name] = page; else delete S.wikiPages[name];
+  return call('apiSetWikiPage', S.pin, name, page || '');
+}
+// 名前が分からない作品：タイトルの一部でwikiを検索して、出演者の候補を出す
+function wikiFind(id) {
+  var it = getItem(id), box = $('wfind'); if (!it || !box) return;
+  box.innerHTML = '<span class="psub">wikiで探しています…（10秒ほどかかることがあります）</span>';
+  call('apiWikiFind', S.pin, it.title || '').then(function (r) {
+    if (S.detailId !== id || !$('wfind')) return;
+    var g = '<button class="btn ghost" data-act="wgoogle" data-id="' + esc(id) + '">Googleでwikiを探す</button>';
+    if (!r.ok) { $('wfind').innerHTML = '<span class="psub">' + esc(r.error || '探せませんでした') + '</span>' + g; return; }
+    var c = r.candidates || [];
+    $('wfind').innerHTML = (c.length ? '<span class="psub">候補（一致した言葉が多い順）：</span>' + c.map(function (x) {
+      return '<div class="wcand"><div><b>' + esc(x.page) + '</b><small>' + x.hits + '語で一致</small></div>' +
+        (x.snippet ? '<span class="wsnip">' + esc(x.snippet) + '</span>' : '') +
+        '<div class="opts"><button class="btn" data-act="wcandadd" data-name="' + esc(x.page) + '">この人を登録</button>' +
+        '<button class="btn ghost" data-act="wcandopen" data-name="' + esc(x.page) + '">wikiで見る</button></div></div>';
+    }).join('') : '<span class="psub">wikiで見つかりませんでした。</span>') + g;
+  }).catch(function () { if ($('wfind')) $('wfind').innerHTML = '<span class="psub">通信できませんでした。もう一度お試しください</span>'; });
+}
 // 出演者ページがwikiにあるかを、裏で先に確認しておく
 function checkWiki(names) {
   var todo = names.filter(function (n) { return !(n in S.wikiOk); });
@@ -725,7 +768,7 @@ function checkWiki(names) {
   call('apiWikiCheck', S.pin, todo).then(function (r) {
     if (!r.ok || !r.result) return;
     Object.keys(r.result).forEach(function (n) { S.wikiOk[n] = r.result[n]; });
-    var keep = {}; Object.keys(S.wikiOk).forEach(function (k) { if (S.wikiOk[k]) keep[k] = true; }); // 「ある」だけ覚えておく
+    var keep = {}; Object.keys(S.wikiOk).forEach(function (k) { if (S.wikiOk[k]) keep[k] = S.wikiOk[k]; }); // 見つかったページだけ覚えておく
     LS.set('wikiOk', JSON.stringify(keep));
   }).catch(function () {});
 }
@@ -760,13 +803,15 @@ function renderDetail() {
     names.map(function (n) {
       return '<div class="who">' + esc(n) + '</div><div class="opts srow">' +
         '<button class="btn" data-act="wikip" data-name="' + esc(n) + '">他作品をwikiで調べる</button>' +
+        '<button class="btn ghost small" data-act="setwiki" data-name="' + esc(n) + '">' + ((S.wikiPages || {})[n] ? 'wikiページ：登録済み' : 'wikiページを設定') + '</button>' +
         '<button class="btn ghost" data-act="search" data-kind="fanza" data-q="' + esc(n) + '">FANZAで探す</button>' +
         '<button class="btn ghost" data-act="search" data-kind="unext" data-q="' + esc(n) + '">U-NEXTで探す</button></div>';
     }).join('') +
     (seriesOf(i) ? '<div class="who">シリーズ「' + esc(seriesOf(i)) + '」</div><div class="opts srow">' +
       '<button class="btn ghost" data-act="search" data-kind="fanza" data-q="' + esc(seriesOf(i)) + '">FANZAで探す</button>' +
       '<button class="btn ghost" data-act="search" data-kind="unext" data-q="' + esc(seriesOf(i)) + '">U-NEXTで探す</button></div>' : '') +
-    (names.length ? '' : '<div class="opts srow"><button class="btn" data-act="wiki" data-q="' + esc(hb || wikiTitleKey(i.title)) + '">wikiで調べる</button></div>') +
+    (names.length ? '' : '<div class="opts srow"><button class="btn" data-act="wikifind" data-id="' + esc(i.id) + '">出演者をwikiで探す</button>' +
+      '<button class="btn ghost" data-act="wiki" data-q="' + esc(hb || wikiTitleKey(i.title)) + '">wikiでタイトル検索</button></div><div id="wfind" class="wfind"></div>') +
     '<div class="who">好きな言葉で</div>' +
     '<form class="addrow fsearch" data-form="freesearch"><span class="qwrap fwrap"><input class="inp" name="v" autocomplete="off" placeholder="言葉を入れて探す（シリーズ名など）" aria-label="探す言葉">' +
     '<button type="button" class="qclear" data-act="fclear" aria-label="入力した文字を消す">×</button></span>' +
@@ -1023,6 +1068,26 @@ document.addEventListener('click', function (e) {
     case 'selmode': S.selMode = !S.selMode; S.sel = {}; render(); break;
     case 'selall': (S.visibleIds || []).forEach(function (x) { S.sel[x] = 1; }); render(); break;
     case 'selnone': S.sel = {}; render(); break;
+    case 'wikifind': wikiFind(el.getAttribute('data-id')); break;
+    case 'wcandopen': openUrl(WIKI + 'd/' + eucjp(el.getAttribute('data-name'))); break;
+    case 'wcandadd':
+      var cn = el.getAttribute('data-name');
+      saveWikiPage(cn, cn).catch(function () {});
+      addActress(S.detailId, cn);
+      toast('「' + cn + '」を出演者に登録しました');
+      break;
+    case 'wgoogle':
+      var gi = getItem(el.getAttribute('data-id'));
+      openUrl('https://www.google.com/search?q=' + encodeURIComponent('site:seesaawiki.jp/w/sougouwiki ' + wikiTitleKey(gi && gi.title)));
+      break;
+    case 'setwiki':
+      var sn = el.getAttribute('data-name'), cur = (S.wikiPages || {})[sn] || '';
+      var inp = window.prompt('「' + sn + '」の正しいwikiページのURL（またはページ名）を貼り付けてください。\n空欄にすると自動に戻します。', cur ? WIKI + 'd/' + eucjp(cur) : '');
+      if (inp === null) break;
+      var pg = wikiPageFromInput(inp);
+      saveWikiPage(sn, pg).then(function (r) { toast(r.ok ? (pg ? '「' + sn + '」のwikiページを「' + pg + '」にしました' : '「' + sn + '」のwikiページを自動に戻しました') : (r.error || '保存できませんでした')); }).catch(function () { toast('保存できませんでした'); });
+      if (S.modal === 'detail') renderDetail(); else render();
+      break;
     case 'bulkdel':
       var dids = Object.keys(S.sel);
       if (!dids.length) break;
@@ -1071,7 +1136,7 @@ document.addEventListener('click', function (e) {
     case 'wikip':
       var wn = el.getAttribute('data-name');
       // ページがないと分かっている名前は、wiki内の検索結果を開く
-      openUrl(S.wikiOk[wn] === false ? WIKI + 'search?keywords=' + eucjp(wn) : WIKI + 'd/' + eucjp(wn));
+      openUrl(wikiUrlFor(wn));
       break;
     case 'search': openUrl(searchUrl(el.getAttribute('data-kind'), el.getAttribute('data-q'))); break;
     case 'fclear':

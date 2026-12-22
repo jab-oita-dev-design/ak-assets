@@ -93,6 +93,8 @@ function api_(body) {
     case 'renamePerformer': return apiRenamePerformer(pin, body.from, body.to);
     case 'setTagRules': return apiSetTagRules(pin, body.rules);
     case 'bulkDelete': return apiBulkDelete(pin, body.ids);
+    case 'setWikiPage': return apiSetWikiPage(pin, body.name, body.page);
+    case 'wikiFind': return apiWikiFind(pin, body.title);
     default: return { ok: false, error: '不明な操作です' };
   }
 }
@@ -329,6 +331,7 @@ function apiGetAll(pin) {
     folderMap: jsonProp_('FOLDER_MAP'),
     faces: jsonProp_('PERF_FACES'),
     tagRules: jsonProp_('TAG_RULES'),
+    wikiPages: jsonProp_('WIKI_PAGES'),
     lastImport: props.getProperty('LAST_IMPORT') || '',
     hasDmm: hasDmmKeys_(),
     searchUrls: SEARCH_URLS
@@ -558,6 +561,8 @@ function apiRenamePerformer(pin, from, to) {
   if (fk >= 0) { fav.splice(fk, 1); if (to && fav.indexOf(to) < 0) fav.push(to); props.setProperty('FAV_PERFORMERS', JSON.stringify(fav)); }
   const faces = jsonProp_('PERF_FACES');
   if (faces[from]) { if (to && !faces[to]) faces[to] = faces[from]; delete faces[from]; props.setProperty('PERF_FACES', JSON.stringify(faces)); }
+  const wp = jsonProp_('WIKI_PAGES');
+  if (wp[from]) { if (to && !wp[to]) wp[to] = wp[from]; delete wp[from]; props.setProperty('WIKI_PAGES', JSON.stringify(wp)); }
   const map = jsonProp_('FOLDER_MAP');
   let mapChanged = false;
   Object.keys(map).forEach(function (t) {
@@ -575,32 +580,112 @@ function eucjp_(str) {
   const bytes = Utilities.newBlob('').setDataFromString(String(str), 'EUC-JP').getBytes();
   return bytes.map(function (b) { const v = (b + 256) % 256; return '%' + (v < 16 ? '0' : '') + v.toString(16).toUpperCase(); }).join('');
 }
+// 出演者名の表記ゆれ候補（空白・中黒を消す、全角半角をそろえる など）
+function nameVariants_(n) {
+  const out = [];
+  const add = function (v) { v = String(v || '').trim(); if (v && out.indexOf(v) < 0) out.push(v); };
+  add(n);
+  add(String(n).replace(/[\s　・･]/g, ''));
+  add(String(n).normalize('NFKC'));
+  add(String(n).normalize('NFKC').replace(/[\s・･]/g, ''));
+  add(String(n).replace(/[（(].*?[）)]/g, ''));
+  return out.slice(0, 4);
+}
+// 出演者ごとに、開くwikiのページ名を返す。登録済みのページがあればそれ、なければ表記ゆれを順に試す
+// result[名前] = ページ名（見つからなければ false）
 function apiWikiCheck(pin, names) {
   const ng = checkPin_(pin);
   if (ng) return ng;
   if (!Array.isArray(names)) return { ok: false, error: '出演者名がありません' };
   const cache = C_();
+  const saved = jsonProp_('WIKI_PAGES');
   const result = {};
   const list = names.map(function (n) { return String(n || '').trim(); }).filter(String).slice(0, 10);
-  const todo = [];
   list.forEach(function (n) {
-    const hit = cache.get('wiki:' + n);
-    if (hit) result[n] = hit === '1'; else todo.push(n);
-  });
-  if (todo.length) {
-    const reqs = todo.map(function (n) {
-      return { url: 'https://seesaawiki.jp/w/sougouwiki/d/' + eucjp_(n), muteHttpExceptions: true, followRedirects: true };
-    });
+    if (saved[n]) { result[n] = saved[n]; return; }
+    const hit = cache.get('wiki2:' + n);
+    if (hit !== null) { result[n] = hit === '' ? false : hit; return; }
+    const vars = nameVariants_(n);
     let res = [];
-    try { res = UrlFetchApp.fetchAll(reqs); } catch (e) { res = []; }
-    todo.forEach(function (n, k) {
-      if (!res[k]) return; // 確認できなかったときは「ある」扱い（ページを直接開く）
-      const ok = res[k].getResponseCode() === 200;
-      result[n] = ok;
-      cache.put('wiki:' + n, ok ? '1' : '0', 21600);
-    });
-  }
+    try {
+      res = UrlFetchApp.fetchAll(vars.map(function (v) {
+        return { url: 'https://seesaawiki.jp/w/sougouwiki/d/' + eucjp_(v), muteHttpExceptions: true, followRedirects: true };
+      }));
+    } catch (e) { result[n] = n; return; } // 確認できないときは、名前のページを直接開く
+    let page = false;
+    for (let k = 0; k < vars.length; k++) { if (res[k] && res[k].getResponseCode() === 200) { page = vars[k]; break; } }
+    result[n] = page;
+    cache.put('wiki2:' + n, page || '', 21600);
+  });
   return { ok: true, result: result };
+}
+// 出演者の「正しいwikiのページ」を登録（page が空なら登録を消して自動に戻す）
+function apiSetWikiPage(pin, name, page) {
+  const ng = checkPin_(pin);
+  if (ng) return ng;
+  name = String(name || '').trim().slice(0, 100); page = String(page || '').trim().slice(0, 200);
+  if (!name) return { ok: false, error: '出演者名がありません' };
+  const saved = jsonProp_('WIKI_PAGES');
+  if (page) saved[name] = page; else delete saved[name];
+  P_().setProperty('WIKI_PAGES', JSON.stringify(saved));
+  C_().remove('wiki2:' + name);
+  return { ok: true, wikiPages: saved };
+}
+// タイトルの一部でwikiを何回か検索し、ヒットしたページを候補として返す（名前が分からない出演者を探す用）
+function titleFragments_(title) {
+  let t = String(title || '').normalize('NFKC');
+  t = t.replace(/【[^】]*】|\[[^\]]*\]|［[^］]*］|〔[^〕]*〕/g, ' ').replace(/[A-Za-z]{2,6}-?\d{2,6}/g, ' ');
+  const segs = t.split(/(?:[\s!?！？・、。…~～＆&×\/／「」『』()（）<>＜＞♪♥★☆◆◇■□●○◎※+＋=＝:：;；"“”'’]|\.{2,})+/)
+    .map(function (x) { return x.trim(); }).filter(function (x) { return x.length >= 4; });
+  const out = [];
+  const add = function (v) { v = v.trim(); if (v.length >= 4 && out.indexOf(v) < 0) out.push(v); };
+  // 後ろの方の言葉（シリーズものは後半に違いが出やすい）を優先し、前の方も混ぜる
+  segs.slice().reverse().forEach(function (x) { add(x.length > 12 ? x.slice(-10) : x); });
+  segs.forEach(function (x) { if (x.length > 12) add(x.slice(0, 10)); });
+  return out.slice(0, 5);
+}
+function wikiSearchPages_(html) {
+  const pages = {};
+  const re = /<a\s[^>]*href="(?:https?:\/\/seesaawiki\.jp)?\/w\/sougouwiki\/d\/([^"#?]+)"[^>]*>([\s\S]*?)<\/a>(?=([\s\S]{0,400}))/g;
+  let m;
+  while ((m = re.exec(html))) {
+    const name = m[2].replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').trim();
+    if (!name || pages[name]) continue;
+    const snip = m[3].replace(/<[^>]+>/g, ' ').replace(/&[a-z]+;/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 90);
+    pages[name] = snip;
+  }
+  return pages;
+}
+function apiWikiFind(pin, title) {
+  const ng = checkPin_(pin);
+  if (ng) return ng;
+  const frags = titleFragments_(title);
+  if (!frags.length) return { ok: true, candidates: [], fragments: [] };
+  const cache = C_();
+  const ck = 'wfind:' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, frags.join('|'), Utilities.Charset.UTF_8));
+  const hit = cache.get(ck);
+  if (hit) return JSON.parse(hit);
+  const urls = ['https://seesaawiki.jp/w/sougouwiki/search?keywords=' + eucjp_('zzqqxxnone')]
+    .concat(frags.map(function (f) { return 'https://seesaawiki.jp/w/sougouwiki/search?keywords=' + eucjp_(f); }));
+  let res = [];
+  try { res = UrlFetchApp.fetchAll(urls.map(function (u) { return { url: u, muteHttpExceptions: true, followRedirects: true }; })); }
+  catch (e) { return { ok: false, error: 'wikiに接続できませんでした。少し待ってからお試しください' }; }
+  const text = function (r) { try { return r && r.getResponseCode() === 200 ? r.getContentText('EUC-JP') : ''; } catch (e) { return ''; } };
+  const base = wikiSearchPages_(text(res[0])); // 検索結果にいつも出るリンク（メニューなど）は除く
+  const score = {};
+  frags.forEach(function (f, k) {
+    const pages = wikiSearchPages_(text(res[k + 1]));
+    Object.keys(pages).forEach(function (p) {
+      if (base[p] !== undefined) return;
+      if (!score[p]) score[p] = { page: p, hits: 0, words: [], snippet: pages[p] };
+      score[p].hits++; score[p].words.push(f);
+    });
+  });
+  const list = Object.keys(score).map(function (k) { return score[k]; })
+    .sort(function (a, b) { return b.hits - a.hits; }).slice(0, 8);
+  const out = { ok: true, candidates: list, fragments: frags };
+  cache.put(ck, JSON.stringify(out), 21600);
+  return out;
 }
 
 function apiTogglePerformer(pin, name) {
