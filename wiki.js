@@ -21,6 +21,13 @@
       .replace(/[A-Za-z]{2,7}-?\d{2,6}/g, ' ').replace(/\s+/g, ' ').trim();
     return Array.from(t).slice(0, 20).join('').trim();
   }
+  // U-NEXT用：先頭のメーカー名（MGSなど）を外し、「シリーズ名＋番号」の形なら番号より後ろ（名前・年齢・職業）を外す
+  function unextKey(t) {
+    t = String(t || '').replace(/^\s*(?:MGS|DMM|FANZA|SOD)(?:動画)?\s+/i, '');
+    var m = String(t).replace(/【[^】]*】/g, ' ').replace(/\s+/g, ' ').trim().match(/^(\D{2,30}?\s?\d{2,5})(?:\s|$)/);
+    if (m && /[^\s\d]/.test(m[1])) { return m[1].trim(); }
+    return titleKey(t);
+  }
   // 作品名の前にある品番を探す（例：2011/01/01 KMDS-50015 作品名）
   function codeBefore(a) {
     var txt = '', n = a.previousSibling, k = 0;
@@ -54,7 +61,7 @@
     var span = document.createElement('span');
     span.className = 'ak-find';
     span.appendChild(btn('FANZA', 'rgb(194,65,107)', function () { return code || titleKey(text); }, FANZA));
-    span.appendChild(btn('U-NEXT', 'rgb(43,35,38)', function () { return titleKey(text); }, UNEXT));
+    span.appendChild(btn('U-NEXT', 'rgb(43,35,38)', function () { return unextKey(text); }, UNEXT));
     a.parentNode.insertBefore(span, a.nextSibling);
     count++;
   });
