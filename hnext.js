@@ -21,8 +21,18 @@
   function clean(t) { return String(t || '').replace(/\s+/g, ' ').trim(); }
   function sleep(ms) { return new Promise(function (ok) { setTimeout(ok, ms); }); }
   function count() { return Object.keys(data.items).length; }
+  // 同じ品番が複数の作品に付いていたら取り違えなので、消して読み直す
+  function dedupe() {
+    var by = {};
+    Object.keys(codes).forEach(function (pid) { var c = codes[pid]; if (c && c.c) { (by[c.c] = by[c.c] || []).push(pid); } });
+    Object.keys(by).forEach(function (k) {
+      if (by[k].length > 1) { by[k].forEach(function (pid) { delete codes[pid]; var it = data.items[pid]; if (it) { delete it.code; delete it.genres; delete it.series; delete it.maker; } }); }
+    });
+  }
+  dedupe();
   function save() {
     data.t = Date.now();
+    dedupe();
     // 読み取り済みの品番などを、取り込み用のデータにも入れておく
     Object.keys(data.items).forEach(function (pid) {
       var c = codes[pid], it = data.items[pid];
@@ -121,8 +131,11 @@
     }
     return { c: m[1].toUpperCase(), g: g.join('、'), m: sm.length > 1 ? sm[0] : '', s: sm.length ? sm[sm.length - 1] : '', t: Date.now() };
   }
+  var lastCode = '';
   async function readOne(pid) {
     for (var w = 0; w < 20 && hasDetail(); w++) { await sleep(150); } // 前の作品の詳細が閉じるのを待つ
+    if (hasDetail()) { R.replace(BASE); for (var w2 = 0; w2 < 30 && hasDetail(); w2++) { await sleep(150); } }
+    if (hasDetail()) { return 'stuck'; } // 詳細が閉じない（前の作品が表示されたまま）
     R.push(BASE + (BASE.indexOf('?') >= 0 ? '&' : '?') + 'pid=' + pid);
     var got = null;
     for (var k = 0; k < 50; k++) {
@@ -131,6 +144,8 @@
     }
     R.back();
     for (var b = 0; b < 20 && location.search.indexOf('pid=') >= 0; b++) { await sleep(150); }
+    if (got && got.c === lastCode) { return 'stuck'; } // 前の作品と同じ品番＝前の詳細を読んだおそれ
+    if (got) { lastCode = got.c; }
     return got;
   }
   function needCode(pid) {
@@ -142,9 +157,11 @@
   async function readCodes(max) {
     if (!R) { return '（このページでは品番を読めませんでした）'; }
     var todo = Object.keys(data.items).filter(needCode);
-    var total = Math.min(todo.length, max), done = 0, ok = 0;
+    var total = Math.min(todo.length, max), done = 0, ok = 0, stuck = 0;
     for (var i = 0; i < total && !stop; i++) {
       var pid = todo[i], r = await readOne(pid);
+      if (r === 'stuck') { stuck++; if (stuck >= 3) { save(); return '作品の詳細がうまく切り替わらないため止めました。ページを開き直してもう一度お試しください（読めた分は保存済み）'; } continue; }
+      stuck = 0;
       codes[pid] = r || { c: '', t: Date.now() };
       if (r) { ok++; }
       done++;

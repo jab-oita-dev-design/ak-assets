@@ -165,6 +165,8 @@ function handlePost(e, ctx) {
 // H-NEXTの詳細から読み取った品番・タグ・シリーズ・メーカーを作品に反映する
 function applyExtra_(r, it) {
   let ch = false;
+  if (it.__dupCode) return false; // 同じ品番が複数の作品に付いている読み取りは信用しない
+  if (it.series && /^#/.test(String(it.series))) it.series = '';
   if (it.code && r.code !== String(it.code)) { r.code = clip_(it.code, 40); ch = true; }
   if (it.genres && r.genres !== String(it.genres)) { r.genres = clip_(it.genres, 300); ch = true; }
   if (it.series && !r.series) { r.series = clip_(it.series, 200); ch = true; }
@@ -186,6 +188,10 @@ function importItems_(service, flag, items, tag) {
     const now = new Date().toISOString();
     const res = { total: 0, added: 0, updated: 0, skipped: 0, newIds: [] };
     const seen = {};
+    // 同じ品番が2つ以上の作品に付いていたら、読み取りの取り違えとして品番などを使わない
+    const codeCount = {};
+    items.forEach(function (it) { if (it && it.code) codeCount[it.code] = (codeCount[it.code] || 0) + 1; });
+    items.forEach(function (it) { if (it && it.code && codeCount[it.code] > 1) it.__dupCode = true; });
 
     items.forEach(function (it) {
       if (!it || !it.cid) return;
