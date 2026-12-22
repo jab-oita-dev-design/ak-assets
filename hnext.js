@@ -94,9 +94,10 @@
   }
 
   /* ---------- 作品の詳細から品番・タグを読む ---------- */
+  // 見えない小窓（iframe）を3つ作り、それぞれで詳細を開いて同時に読む（1つずつより約3倍速い）
+  var WORKERS = 3;
   var R = window.next && window.next.router;
-  function detailText() { return document.body.innerText || ''; }
-  function hasDetail() { return /品番[:：]/.test(detailText()); }
+  function hasDetailIn(doc) { return /品番[:：]/.test((doc.body && doc.body.innerText) || ''); }
   function parseDetail(text) {
     var m = text.match(/品番[:：]\s*([A-Za-z0-9][A-Za-z0-9\-_]*)/);
     if (!m) { return null; }
@@ -117,17 +118,31 @@
     }
     return { c: m[1].toUpperCase(), g: g.join('、'), m: sm.length > 1 ? sm[0] : '', s: sm.length ? sm[sm.length - 1] : '', t: Date.now() };
   }
-  async function readOne(pid) {
-    for (var w = 0; w < 20 && hasDetail(); w++) { await sleep(150); } // 前の作品の詳細が閉じるのを待つ
-    R.push(BASE + (BASE.indexOf('?') >= 0 ? '&' : '?') + 'pid=' + pid);
+  // 1つの窓（または今のページ）で、1作品の詳細を開いて読む
+  async function readIn(win, pid) {
+    var doc = win.document, router = win.next.router;
+    for (var w = 0; w < 20 && hasDetailIn(doc); w++) { await sleep(120); } // 前の作品の詳細が閉じるのを待つ
+    router.push(BASE + (BASE.indexOf('?') >= 0 ? '&' : '?') + 'pid=' + pid);
     var got = null;
-    for (var k = 0; k < 50; k++) {
-      await sleep(160);
-      if (location.search.indexOf('pid=' + pid) >= 0 && hasDetail()) { got = parseDetail(detailText()); if (got) { break; } }
+    for (var k = 0; k < 60; k++) {
+      await sleep(130);
+      if (win.location.search.indexOf('pid=' + pid) >= 0 && hasDetailIn(doc)) { got = parseDetail(doc.body.innerText); if (got) { break; } }
     }
-    R.back();
-    for (var b = 0; b < 20 && location.search.indexOf('pid=') >= 0; b++) { await sleep(150); }
+    router.back();
+    for (var b = 0; b < 25 && win.location.search.indexOf('pid=') >= 0; b++) { await sleep(120); }
     return got;
+  }
+  async function makeFrame() {
+    var f = document.createElement('iframe');
+    f.style.cssText = 'position:fixed;left:-4000px;top:0;width:1024px;height:768px;border:0';
+    f.src = BASE;
+    document.body.appendChild(f);
+    for (var k = 0; k < 80; k++) {
+      await sleep(250);
+      try { if (f.contentWindow.next && f.contentWindow.next.router && f.contentDocument.body) { await sleep(800); return f; } } catch (e) { break; }
+    }
+    f.parentNode && f.parentNode.removeChild(f);
+    return null;
   }
   function needCode(pid) {
     var c = codes[pid];
@@ -137,16 +152,26 @@
   }
   async function readCodes(max) {
     if (!R) { return '（このページでは品番を読めませんでした）'; }
-    var todo = Object.keys(data.items).filter(needCode);
-    var total = Math.min(todo.length, max), done = 0, ok = 0;
-    for (var i = 0; i < total && !stop; i++) {
-      var pid = todo[i], r = await readOne(pid);
-      codes[pid] = r || { c: '', t: Date.now() };
-      if (r) { ok++; }
-      done++;
-      if (done % 5 === 0) { save(); }
-      say('品番を読み取り中… ' + done + '／' + total + '件（ここを押すと止めます。続きは次回）');
+    var todo = Object.keys(data.items).filter(needCode).slice(0, max);
+    var total = todo.length, done = 0, ok = 0, next = 0;
+    if (!total) { return '品番はすべて読み取り済みです'; }
+    say('品番の読み取りを準備中…');
+    var frames = [];
+    for (var n = 0; n < WORKERS && n < total; n++) { var f = await makeFrame(); if (f) { frames.push(f); } }
+    var wins = frames.length ? frames.map(function (f) { return f.contentWindow; }) : [window]; // 窓が作れなければ今のページで読む
+    async function worker(win) {
+      while (!stop && next < total) {
+        var pid = todo[next++], r = null;
+        try { r = await readIn(win, pid); } catch (e) { r = null; }
+        codes[pid] = r || { c: '', t: Date.now() };
+        if (r) { ok++; }
+        done++;
+        if (done % 5 === 0) { save(); }
+        say('品番を読み取り中… ' + done + '／' + total + '件（ここを押すと止めます。続きは次回）');
+      }
     }
+    await Promise.all(wins.map(worker));
+    frames.forEach(function (f) { f.parentNode && f.parentNode.removeChild(f); });
     save();
     var left = Object.keys(data.items).filter(needCode).length;
     return '品番を' + ok + '件読み取りました' + (left ? '（残り' + left + '件）' : '（すべて完了）');
