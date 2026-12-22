@@ -119,14 +119,22 @@
     return { c: m[1].toUpperCase(), g: g.join('、'), m: sm.length > 1 ? sm[0] : '', s: sm.length ? sm[sm.length - 1] : '', t: Date.now() };
   }
   // 1つの窓（または今のページ）で、1作品の詳細を開いて読む
+  // 前の作品の表示が残っていても取り違えないよう、ページの題名がその作品の題名になったのを確かめてから読む
+  function nz(t) { return String(t || '').replace(/[\s　]/g, ''); }
   async function readIn(win, pid) {
     var doc = win.document, router = win.next.router;
-    for (var w = 0; w < 20 && hasDetailIn(doc); w++) { await sleep(120); } // 前の作品の詳細が閉じるのを待つ
+    var it = data.items[pid] || {}, key = nz(it.title).slice(0, 12);
+    var last = win.__akLastTitle || '';
     router.push(BASE + (BASE.indexOf('?') >= 0 ? '&' : '?') + 'pid=' + pid);
     var got = null;
-    for (var k = 0; k < 60; k++) {
+    for (var k = 0; k < 70; k++) {
       await sleep(130);
-      if (win.location.search.indexOf('pid=' + pid) >= 0 && hasDetailIn(doc)) { got = parseDetail(doc.body.innerText); if (got) { break; } }
+      if (win.location.search.indexOf('pid=' + pid) < 0 || !hasDetailIn(doc)) { continue; }
+      var t = nz(doc.title);
+      if (!t || t === last) { continue; }
+      if (key && t.indexOf(key) < 0) { continue; }
+      got = parseDetail(doc.body.innerText);
+      if (got) { win.__akLastTitle = t; break; }
     }
     router.back();
     for (var b = 0; b < 25 && win.location.search.indexOf('pid=') >= 0; b++) { await sleep(120); }
