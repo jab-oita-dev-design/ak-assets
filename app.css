@@ -233,3 +233,7 @@ textarea.inp{height:auto;padding:12px 14px;resize:vertical;width:100%}
 }
 .tchip.toggle{border-color:var(--accent);color:var(--accent);font-weight:700}
 .tchip.toggle.open{background:#FBE7EC}
+
+/* まとめて操作：削除ボタン */
+.bulkdel{display:flex;justify-content:flex-end;border-top:1px solid var(--line);padding-top:8px}
+.bulkdel .btn[disabled]{opacity:.5}

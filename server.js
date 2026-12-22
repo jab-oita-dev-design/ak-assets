@@ -92,6 +92,7 @@ function api_(body) {
     case 'renameSeries': return apiRenameSeries(pin, body.from, body.to);
     case 'renamePerformer': return apiRenamePerformer(pin, body.from, body.to);
     case 'setTagRules': return apiSetTagRules(pin, body.rules);
+    case 'bulkDelete': return apiBulkDelete(pin, body.ids);
     default: return { ok: false, error: '不明な操作です' };
   }
 }
@@ -505,6 +506,16 @@ function editRows_(fn) {
   }
 }
 function seriesOfRow_(r) { return r.seriesManual === '-' ? '' : String(r.seriesManual || r.series || '').trim(); }
+// まとめて削除（取り込み直しても復活しないよう deleted に印を付ける）
+function apiBulkDelete(pin, ids) {
+  const ng = checkPin_(pin);
+  if (ng) return ng;
+  if (!Array.isArray(ids) || !ids.length) return { ok: false, error: '作品が選ばれていません' };
+  const want = {};
+  ids.slice(0, 5000).forEach(function (id) { want[id] = true; });
+  const n = editRows_(function (r) { if (!want[r.id]) return false; r.deleted = '1'; return true; });
+  return { ok: true, deleted: n };
+}
 // まとめて登録：選んだ作品のシリーズ名を上書き
 function apiBulkSetSeries(pin, ids, name) {
   const ng = checkPin_(pin);

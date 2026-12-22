@@ -44,7 +44,8 @@ var ACTIONS = {
   apiBulkSetSeries: ['bulkSetSeries', ['pin', 'ids', 'name']],
   apiRenameSeries: ['renameSeries', ['pin', 'from', 'to']],
   apiRenamePerformer: ['renamePerformer', ['pin', 'from', 'to']],
-  apiSetTagRules: ['setTagRules', ['pin', 'rules']]
+  apiSetTagRules: ['setTagRules', ['pin', 'rules']],
+  apiBulkDelete: ['bulkDelete', ['pin', 'ids']]
 };
 function call(fn) {
   var args = Array.prototype.slice.call(arguments, 1);
@@ -348,7 +349,7 @@ function renderList() {
     [['added', '追加日が新しい順'], ['end', '配信終了が近い順'], ['release', '発売日が新しい順'], ['title', 'タイトル順']].map(function (o) { return window.innerWidth < 1250 ? [o[0], o[1].replace('が新しい順', '順').replace('が近い順', '順')] : o; }).map(function (o) {
       return '<option value="' + o[0] + '"' + (S.sort === o[0] ? ' selected' : '') + '>' + o[1] + '</option>';
     }).join('') + '</select>';
-  h += topBar(viewTitle(), window.innerWidth < 1250 ? 'タイトル・出演者で検索' : 'タイトル・出演者・品番で検索', '<button class="btn' + (S.selMode ? ' pri' : '') + '" data-act="selmode">' + (S.selMode ? '選択を終える' : 'まとめて登録') + '</button><button class="btn" data-act="random">' + ICON.dice + '今日の1本</button><button class="btn" data-act="reco">おすすめの5本</button>' + sortSel);
+  h += topBar(viewTitle(), window.innerWidth < 1250 ? 'タイトル・出演者で検索' : 'タイトル・出演者・品番で検索', '<button class="btn' + (S.selMode ? ' pri' : '') + '" data-act="selmode">' + (S.selMode ? '選択を終える' : 'まとめて操作') + '</button><button class="btn" data-act="random">' + ICON.dice + '今日の1本</button><button class="btn" data-act="reco">おすすめの5本</button>' + sortSel);
   S.visibleIds = items.slice(0, S.limit || 120).map(function (x) { return x.id; });
   if (v.t !== 'tag') h += tagChipsHtml(before);
 
@@ -414,7 +415,8 @@ function renderBulkBar() {
     '<button class="btn ghost" data-act="selall">表示中をすべて選択</button><button class="btn ghost" data-act="selnone">選択を解除</button></div>' +
     '<form class="addrow" data-form="bulkadd"><input class="inp" id="binput" name="v" autocomplete="off" placeholder="' + (ser ? '選んだ作品に付けるシリーズ名（今の名前は上書きされます）' : '選んだ作品に追加する出演者名') + '" aria-label="まとめて登録する名前" value="' + esc(keep) + '">' +
     '<button class="btn pri" type="submit"' + (n ? '' : ' disabled') + '>' + n + (ser ? '件に設定' : '件に追加') + '</button></form>' +
-    '<div class="sugg" id="bsugg"></div>';
+    '<div class="sugg" id="bsugg"></div>' +
+    '<div class="bulkdel"><button type="button" class="btn ghost danger" data-act="bulkdel"' + (n ? '' : ' disabled') + '>選んだ' + n + '件を削除</button></div>';
   if (ser) bindSuggest($('binput'), $('bsugg'), [], 'bulkpick', seriesNames, 'よく使うシリーズ：');
   else bindSuggest($('binput'), $('bsugg'), [], 'bulkpick');
 }
@@ -1021,6 +1023,18 @@ document.addEventListener('click', function (e) {
     case 'selmode': S.selMode = !S.selMode; S.sel = {}; render(); break;
     case 'selall': (S.visibleIds || []).forEach(function (x) { S.sel[x] = 1; }); render(); break;
     case 'selnone': S.sel = {}; render(); break;
+    case 'bulkdel':
+      var dids = Object.keys(S.sel);
+      if (!dids.length) break;
+      if (!window.confirm(dids.length + '件の作品を削除しますか？\n削除した作品は一覧から消え、次に取り込んでも戻りません。')) break;
+      var dset = {}; dids.forEach(function (x) { dset[x] = 1; });
+      S.items = S.items.filter(function (x) { return !dset[x.id]; });
+      S.sel = {}; S.selMode = false; render();
+      call('apiBulkDelete', S.pin, dids).then(function (r) {
+        toast(r.ok ? dids.length + '件を削除しました' : (r.error || '削除できませんでした'));
+        if (!r.ok) load(S.pin);
+      }).catch(function () { toast('削除できませんでした。通信状態を確認してください'); load(S.pin); });
+      break;
     case 'bulkkind': S.bulkKind = el.getAttribute('data-k'); if ($('binput')) $('binput').value = ''; renderBulkBar(); break;
     case 'renseries': case 'renperf':
       var oldN = el.getAttribute('data-name'), isS = act === 'renseries';
