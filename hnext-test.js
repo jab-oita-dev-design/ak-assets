@@ -94,8 +94,8 @@
   }
 
   /* ---------- 作品の詳細から品番・タグを読む ---------- */
-  // 見えない小窓（iframe）を3つ作り、それぞれで詳細を開いて同時に読む（1つずつより約3倍速い）
-  var WORKERS = 3;
+  // 見えない小窓で同時に読む方法も試したが、速さが変わらず取り違えも起きたため、今のページで1本ずつ確実に読む
+  var WORKERS = 0;
   var R = window.next && window.next.router;
   function hasDetailIn(doc) { return /品番[:：]/.test((doc.body && doc.body.innerText) || ''); }
   function parseDetail(text) {
@@ -123,16 +123,14 @@
   function nz(t) { return String(t || '').replace(/[\s　]/g, ''); }
   async function readIn(win, pid) {
     var doc = win.document, router = win.next.router;
-    var it = data.items[pid] || {}, key = nz(it.title).slice(0, 12);
-    var last = win.__akLastTitle || '';
+    var last = win.__akLastTitle || '', listTitle = nz(win.__akListTitle || '');
     router.push(BASE + (BASE.indexOf('?') >= 0 ? '&' : '?') + 'pid=' + pid);
     var got = null;
     for (var k = 0; k < 70; k++) {
       await sleep(130);
       if (win.location.search.indexOf('pid=' + pid) < 0 || !hasDetailIn(doc)) { continue; }
       var t = nz(doc.title);
-      if (!t || t === last) { continue; }
-      if (key && t.indexOf(key) < 0) { continue; }
+      if (!t || t === last || t === listTitle) { continue; } // 題名が切り替わるまで待つ
       got = parseDetail(doc.body.innerText);
       if (got) { win.__akLastTitle = t; break; }
     }
@@ -164,6 +162,7 @@
     var total = todo.length, done = 0, ok = 0, next = 0;
     if (!total) { return '品番はすべて読み取り済みです'; }
     say('品番の読み取りを準備中…');
+    window.__akListTitle = document.title;
     var frames = [];
     for (var n = 0; n < WORKERS && n < total; n++) { var f = await makeFrame(); if (f) { frames.push(f); } }
     var wins = frames.length ? frames.map(function (f) { return f.contentWindow; }) : [window]; // 窓が作れなければ今のページで読む
