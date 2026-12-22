@@ -13,6 +13,7 @@
     var old = JSON.parse(localStorage.getItem(KEY) || 'null');
     if (old && old.path === data.path && Date.now() - old.t < 7200000) { data.items = old.items || {}; }
   } catch (e) {}
+  var R = window.next && window.next.router;
   var codes = {};
   try { codes = JSON.parse(localStorage.getItem(CODES) || '{}') || {}; } catch (e) {}
 
@@ -51,7 +52,10 @@
     }
     return best;
   }
+  function detailOpen() { return location.search.indexOf('pid=') >= 0 || /品番[:：]/.test(document.body.innerText || ''); }
   function scan() {
+    // 作品の詳細が開いている間は読まない（詳細の「おすすめ作品」を一覧と取り違えないため）
+    if (detailOpen()) { return; }
     var as = document.querySelectorAll('a[href*="pid="]');
     for (var i = 0; i < as.length; i++) {
       var a = as[i], m = (a.getAttribute('href') || '').match(/[?&]pid=([A-Za-z0-9]+)/);
@@ -75,6 +79,7 @@
   async function collectList() {
     var sc = getScroller();
     try { sc.style.overflowAnchor = 'none'; document.documentElement.style.overflowAnchor = 'none'; document.body.style.overflowAnchor = 'none'; } catch (e) {}
+    if (detailOpen() && R) { R.replace(BASE); for (var w = 0; w < 30 && detailOpen(); w++) { await sleep(150); } }
     var pos = 0, still = 0, lastH = 0;
     sc.scrollTop = 0;
     await sleep(800);
@@ -94,7 +99,6 @@
   }
 
   /* ---------- 作品の詳細から品番・タグを読む ---------- */
-  var R = window.next && window.next.router;
   function detailText() { return document.body.innerText || ''; }
   function hasDetail() { return /品番[:：]/.test(detailText()); }
   function parseDetail(text) {
