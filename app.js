@@ -74,11 +74,18 @@ function daysLeft(i) {
   var d = Math.round((end - now) / 86400000);
   return d < 0 ? null : d;
 }
+// FANZAのサムネイル画像のアドレスから作品番号を取り出す（例：…/ssis00123/ssis00123ps.jpg → ssis00123）
+function cidFromThumb(u) {
+  var m = String(u || '').match(/\/([a-z0-9_]+)\/\1[a-z]{0,4}(?:-\d+)?\.(?:jpe?g|webp|png)/i);
+  return m ? m[1] : '';
+}
 function hinban(i) {
   if (i.code) return String(i.code).toUpperCase(); // H-NEXTの詳細から読み取った品番
-  if (i.service !== 'FANZA' || /^(cr|t)-/.test(i.cid)) return '';
-  var m = String(i.cid).match(/^(?:h_\d+|\d+)?([a-z]+)0*(\d+)([a-z]?)$/i);
-  if (!m) return i.cid.toUpperCase();
+  if (i.service !== 'FANZA') return '';
+  var cid = /^(cr|t)-/.test(i.cid) ? cidFromThumb(i.thumb) : i.cid;
+  if (!cid) return '';
+  var m = String(cid).match(/^(?:h_\d+|\d+)?([a-z]+)0*(\d+)([a-z]?)$/i);
+  if (!m) return /^(cr|t)-/.test(i.cid) ? '' : String(cid).toUpperCase();
   var num = m[2]; while (num.length < 3) num = '0' + num;
   return m[1].toUpperCase() + '-' + num;
 }
