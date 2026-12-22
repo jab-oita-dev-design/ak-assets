@@ -47,7 +47,7 @@ var ACTIONS = {
   apiSetTagRules: ['setTagRules', ['pin', 'rules']],
   apiBulkDelete: ['bulkDelete', ['pin', 'ids']],
   apiSetWikiPage: ['setWikiPage', ['pin', 'name', 'page']],
-  apiWikiFind: ['wikiFind', ['pin', 'title']]
+  apiWikiFind: ['wikiFind', ['pin', 'title', 'code']]
 };
 function call(fn) {
   var args = Array.prototype.slice.call(arguments, 1);
@@ -75,6 +75,7 @@ function daysLeft(i) {
   return d < 0 ? null : d;
 }
 function hinban(i) {
+  if (i.code) return String(i.code).toUpperCase(); // H-NEXTの詳細から読み取った品番
   if (i.service !== 'FANZA' || /^(cr|t)-/.test(i.cid)) return '';
   var m = String(i.cid).match(/^(?:h_\d+|\d+)?([a-z]+)0*(\d+)([a-z]?)$/i);
   if (!m) return i.cid.toUpperCase();
@@ -209,11 +210,12 @@ function baseItems(v) {
 // ルールは [{ words: ['人妻','若妻'], tag: '人妻' }, ...]。作品ごとに結果を覚えておく
 function autoTags(i) {
   var rules = S.tagRules || [];
-  if (!rules.length) return [];
+  if (!rules.length && !i.genres) return [];
   S._at = S._at || {};
-  var key = i.id + '|' + (i.title || '') + '|' + (i.tags || '');
+  var key = i.id + '|' + (i.title || '') + '|' + (i.tags || '') + '|' + (i.genres || '');
   if (S._at[key]) return S._at[key];
   var t = norm(i.title), manual = splitNames(i.tags), out = [];
+  splitNames(i.genres).forEach(function (g) { if (out.indexOf(g) < 0 && manual.indexOf(g) < 0) out.push(g); }); // H-NEXTのタグ
   rules.forEach(function (r) {
     if (!r.tag || out.indexOf(r.tag) >= 0 || manual.indexOf(r.tag) >= 0) return;
     if ((r.words || []).some(function (w) { var k = norm(w); return k && t.indexOf(k) >= 0; })) out.push(r.tag);
@@ -748,12 +750,12 @@ function saveWikiPage(name, page) {
 function wikiFind(id) {
   var it = getItem(id), box = $('wfind'); if (!it || !box) return;
   box.innerHTML = '<span class="psub">wikiで探しています…（10秒ほどかかることがあります）</span>';
-  call('apiWikiFind', S.pin, it.title || '').then(function (r) {
+  call('apiWikiFind', S.pin, it.title || '', hinban(it)).then(function (r) {
     if (S.detailId !== id || !$('wfind')) return;
     var g = '<button class="btn ghost" data-act="wgoogle" data-id="' + esc(id) + '">Googleでwikiを探す</button>';
     if (!r.ok) { $('wfind').innerHTML = '<span class="psub">' + esc(r.error || '探せませんでした') + '</span>' + g; return; }
     var c = r.candidates || [];
-    $('wfind').innerHTML = (c.length ? '<span class="psub">候補（一致した言葉が多い順）：</span>' + c.map(function (x) {
+    $('wfind').innerHTML = (c.length ? '<span class="psub">' + (r.byCode ? '品番「' + esc(hinban(it)) + '」で見つかった候補：' : '候補（一致した言葉が多い順）：') + '</span>' + c.map(function (x) {
       return '<div class="wcand"><div><b>' + esc(x.page) + '</b><small>' + x.hits + '語で一致</small></div>' +
         (x.snippet ? '<span class="wsnip">' + esc(x.snippet) + '</span>' : '') +
         '<div class="opts"><button class="btn" data-act="wcandadd" data-name="' + esc(x.page) + '">この人を登録</button>' +
@@ -811,7 +813,7 @@ function renderDetail() {
       '<button class="btn ghost" data-act="search" data-kind="fanza" data-q="' + esc(seriesOf(i)) + '">FANZAで探す</button>' +
       '<button class="btn ghost" data-act="search" data-kind="unext" data-q="' + esc(seriesOf(i)) + '">U-NEXTで探す</button></div>' : '') +
     (names.length ? '' : '<div class="opts srow"><button class="btn" data-act="wikifind" data-id="' + esc(i.id) + '">出演者をwikiで探す</button>' +
-      '<button class="btn ghost" data-act="wiki" data-q="' + esc(hb || wikiTitleKey(i.title)) + '">wikiでタイトル検索</button></div><div id="wfind" class="wfind"></div>') +
+      '<button class="btn ghost" data-act="wiki" data-q="' + esc(hb || wikiTitleKey(i.title)) + '">' + (hb ? 'wikiで品番検索' : 'wikiでタイトル検索') + '</button></div><div id="wfind" class="wfind"></div>') +
     '<div class="who">好きな言葉で</div>' +
     '<form class="addrow fsearch" data-form="freesearch"><span class="qwrap fwrap"><input class="inp" name="v" autocomplete="off" placeholder="言葉を入れて探す（シリーズ名など）" aria-label="探す言葉">' +
     '<button type="button" class="qclear" data-act="fclear" aria-label="入力した文字を消す">×</button></span>' +

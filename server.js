@@ -36,7 +36,7 @@ const ENRICH_LIMIT = 40;
 const SHEET_NAME = 'items';
 const COLS = ['id', 'service', 'cid', 'title', 'url', 'thumb', 'lists', 'addedAt', 'updatedAt',
   'actresses', 'maker', 'series', 'releaseDate', 'endDate', 'watched', 'appFav', 'tags', 'memo',
-  'seriesManual', 'enriched', 'deleted'];
+  'seriesManual', 'enriched', 'deleted', 'code', 'genres'];
 const EDITABLE = ['watched', 'appFav', 'tags', 'memo', 'seriesManual', 'actresses'];
 
 const LIST_LABELS = {
@@ -94,7 +94,7 @@ function api_(body) {
     case 'setTagRules': return apiSetTagRules(pin, body.rules);
     case 'bulkDelete': return apiBulkDelete(pin, body.ids);
     case 'setWikiPage': return apiSetWikiPage(pin, body.name, body.page);
-    case 'wikiFind': return apiWikiFind(pin, body.title);
+    case 'wikiFind': return apiWikiFind(pin, body.title, body.code);
     default: return { ok: false, error: '不明な操作です' };
   }
 }
@@ -162,6 +162,15 @@ function handlePost(e, ctx) {
   return text_(msg);
 }
 
+// H-NEXTの詳細から読み取った品番・タグ・シリーズ・メーカーを作品に反映する
+function applyExtra_(r, it) {
+  let ch = false;
+  if (it.code && r.code !== String(it.code)) { r.code = clip_(it.code, 40); ch = true; }
+  if (it.genres && r.genres !== String(it.genres)) { r.genres = clip_(it.genres, 300); ch = true; }
+  if (it.series && !r.series) { r.series = clip_(it.series, 200); ch = true; }
+  if (it.maker && !r.maker) { r.maker = clip_(it.maker, 200); ch = true; }
+  return ch;
+}
 function importItems_(service, flag, items, tag) {
   const lock = L_();
   lock.waitLock(30000);
@@ -204,6 +213,7 @@ function importItems_(service, flag, items, tag) {
         r.updatedAt = now;
         r.endDate = clip_(it.endDate, 10);
         if (tag) r.tags = tag;
+        applyExtra_(r, it);
         rows.push(r);
         index[id] = rows.length - 1;
         if (r.title) byTitle[service + '|' + r.title] = rows.length - 1;
@@ -222,6 +232,7 @@ function importItems_(service, flag, items, tag) {
         if (it.thumb && !r.thumb) { r.thumb = clip_(it.thumb, 500); changed = true; }
         if (it.url && !r.url) { r.url = clip_(it.url, 500); changed = true; }
         if (it.endDate && it.endDate !== r.endDate) { r.endDate = clip_(it.endDate, 10); changed = true; }
+        if (applyExtra_(r, it)) changed = true;
         if (tag) {
           const tags = String(r.tags || '').split('、').map(function (x) { return x.trim(); }).filter(String);
           if (tags.indexOf(tag) < 0) { tags.push(tag); r.tags = tags.join('、'); changed = true; }
@@ -656,10 +667,12 @@ function wikiSearchPages_(html) {
   }
   return pages;
 }
-function apiWikiFind(pin, title) {
+function apiWikiFind(pin, title, code) {
   const ng = checkPin_(pin);
   if (ng) return ng;
-  const frags = titleFragments_(title);
+  code = String(code || '').trim().toUpperCase();
+  // 品番があるときは、まず品番だけで探す（wikiは品番で作品を並べているので一番確実）
+  let frags = code ? [code] : titleFragments_(title);
   if (!frags.length) return { ok: true, candidates: [], fragments: [] };
   const cache = C_();
   const ck = 'wfind:' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, frags.join('|'), Utilities.Charset.UTF_8));
@@ -683,7 +696,8 @@ function apiWikiFind(pin, title) {
   });
   const list = Object.keys(score).map(function (k) { return score[k]; })
     .sort(function (a, b) { return b.hits - a.hits; }).slice(0, 8);
-  const out = { ok: true, candidates: list, fragments: frags };
+  if (code && !list.length && frags.length === 1) return apiWikiFind(pin, title, ''); // 品番で見つからなければタイトルで
+  const out = { ok: true, candidates: list, fragments: frags, byCode: !!code };
   cache.put(ck, JSON.stringify(out), 21600);
   return out;
 }
@@ -782,7 +796,7 @@ function toClient_(r) {
     lists: splitList_(r.lists), addedAt: r.addedAt, actresses: r.actresses, maker: r.maker,
     series: r.series, releaseDate: r.releaseDate, endDate: r.endDate,
     watched: r.watched === '1', appFav: r.appFav === '1', tags: r.tags, memo: r.memo,
-    seriesManual: r.seriesManual
+    seriesManual: r.seriesManual, code: r.code, genres: r.genres
   };
 }
 
