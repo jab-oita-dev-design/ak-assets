@@ -256,11 +256,36 @@ function importItems_(service, flag, items, tag) {
       });
     }
     applyFolderMap_(rows, jsonProp_('FOLDER_MAP'));
+    fixMakerSeries_(rows);
     writeRows_(sheet, rows);
     return res;
   } finally {
     lock.releaseLock();
   }
+}
+
+// H-NEXTの「シリーズ・メーカー」は並び順がばらばらなので、メーカー名がシリーズに入った作品を直す。
+// 「メーカーとして使われている回数がシリーズとしての回数より多い名前」をメーカー名とみなす。
+// 手動で設定したシリーズ（seriesManual）には触らない。
+function fixMakerSeries_(rows) {
+  const asMaker = {}, asSeries = {};
+  rows.forEach(function (r) {
+    if (r.deleted === '1') return;
+    if (r.maker) asMaker[r.maker] = (asMaker[r.maker] || 0) + 1;
+    if (r.series) asSeries[r.series] = (asSeries[r.series] || 0) + 1;
+  });
+  const isMaker = function (n) { return !!n && (asMaker[n] || 0) > (asSeries[n] || 0); };
+  let n = 0;
+  rows.forEach(function (r) {
+    if (r.deleted === '1' || r.service === 'FANZA' || r.seriesManual || !r.series || !isMaker(r.series)) return;
+    const s = r.series, m = r.maker;
+    const score = function (x) { return (asMaker[x] || 0) - (asSeries[x] || 0); };
+    if (m && m !== s && score(m) < score(s)) { r.series = m; r.maker = s; } // 入れ替え（例：シリーズ DOC／メーカー 街角シロウトナンパ！）
+    else if (!m) { r.series = ''; r.maker = s; }                             // 名前が1つだけ：メーカー名として残す
+    else { return; }
+    n++;
+  });
+  return n;
 }
 
 /* ---------- DMM（FANZA）の公式APIで作品情報を取得 ---------- */
