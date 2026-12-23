@@ -131,16 +131,24 @@
     }
     return { c: m[1].toUpperCase(), g: g.join('、'), m: sm.length > 1 ? sm[0] : '', s: sm.length ? sm[sm.length - 1] : '', t: Date.now() };
   }
+  function showAllBtn() {
+    var bs = document.querySelectorAll('button');
+    for (var i = bs.length - 1; i >= 0; i--) { if (bs[i].textContent.trim() === 'すべて表示') { return bs[i]; } }
+    return null;
+  }
   var lastCode = '';
   async function readOne(pid) {
     for (var w = 0; w < 20 && hasDetail(); w++) { await sleep(150); } // 前の作品の詳細が閉じるのを待つ
     if (hasDetail()) { R.replace(BASE); for (var w2 = 0; w2 < 30 && hasDetail(); w2++) { await sleep(150); } }
     if (hasDetail()) { return 'stuck'; } // 詳細が閉じない（前の作品が表示されたまま）
     R.push(BASE + (BASE.indexOf('?') >= 0 ? '&' : '?') + 'pid=' + pid);
-    var got = null;
+    var got = null, opened = false;
     for (var k = 0; k < 50; k++) {
       await sleep(160);
-      if (location.search.indexOf('pid=' + pid) >= 0 && hasDetail()) { got = parseDetail(detailText()); if (got) { break; } }
+      if (location.search.indexOf('pid=' + pid) < 0) { continue; }
+      if (hasDetail()) { got = parseDetail(detailText()); if (got) { break; } }
+      // 概要が長いと「すべて表示」の中に品番が隠れているので、開いてから読む
+      if (!opened) { var more = showAllBtn(); if (more) { opened = true; more.click(); } }
     }
     R.back();
     for (var b = 0; b < 20 && location.search.indexOf('pid=') >= 0; b++) { await sleep(150); }
@@ -152,6 +160,7 @@
     var c = codes[pid];
     if (!c) { return true; }
     if (c.c) { return false; }
+    if (!c.v) { return true; } // 「すべて表示」に対応する前に読めなかった作品は読み直す
     return Date.now() - (c.t || 0) > 7 * 86400000; // 読めなかった作品は1週間あけて再挑戦
   }
   async function readCodes(max) {
@@ -162,7 +171,7 @@
       var pid = todo[i], r = await readOne(pid);
       if (r === 'stuck') { stuck++; if (stuck >= 3) { save(); return '作品の詳細がうまく切り替わらないため止めました。ページを開き直してもう一度お試しください（読めた分は保存済み）'; } continue; }
       stuck = 0;
-      codes[pid] = r || { c: '', t: Date.now() };
+      codes[pid] = r || { c: '', t: Date.now(), v: 2 };
       if (r) { ok++; }
       done++;
       if (done % 5 === 0) { save(); }
