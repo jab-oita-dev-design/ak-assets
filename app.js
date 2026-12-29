@@ -673,8 +673,7 @@ function renderPerformers() {
   var sort = S.psort || 'count';
   list.sort(function (a, b) {
     if (tab !== 'all') return yomiOf(a.name).localeCompare(yomiOf(b.name), 'ja') || a.name.localeCompare(b.name, 'ja'); // 五十音タブの中はふりがな順
-    var fa = S.favP.indexOf(a.name) >= 0, fb = S.favP.indexOf(b.name) >= 0;
-    if (fa !== fb) return fa ? -1 : 1;
+    // お気に入りでも並び順は変えない（お気に入りは「★」タブで見る）
     if (sort === 'name') return a.name.localeCompare(b.name, 'ja');
     return b.count - a.count;
   });
