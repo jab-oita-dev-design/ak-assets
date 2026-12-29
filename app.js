@@ -47,7 +47,10 @@ var ACTIONS = {
   apiSetTagRules: ['setTagRules', ['pin', 'rules']],
   apiBulkDelete: ['bulkDelete', ['pin', 'ids']],
   apiSetWikiPage: ['setWikiPage', ['pin', 'name', 'page']],
-  apiWikiFind: ['wikiFind', ['pin', 'title', 'code']]
+  apiWikiFind: ['wikiFind', ['pin', 'title', 'code']],
+  apiPlayed: ['played', ['pin', 'id']],
+  apiClearPlayed: ['clearPlayed', ['pin', 'id']],
+  apiSetYomi: ['setYomi', ['pin', 'map']]
 };
 function call(fn) {
   var args = Array.prototype.slice.call(arguments, 1);
@@ -181,7 +184,7 @@ function showLoading(on) {
   if (on) { $('lock').classList.add('hidden'); }
 }
 function applyData(r) {
-  S.items = r.items || []; S.favP = r.favPerformers || []; S.folderMap = r.folderMap || {}; S.faces = r.faces || {}; S.tagRules = (r.tagRules && r.tagRules.rules) || []; S._at = {}; S.wikiPages = r.wikiPages || {}; S.lastImport = r.lastImport || '';
+  S.items = r.items || []; S.favP = r.favPerformers || []; S.folderMap = r.folderMap || {}; S.faces = r.faces || {}; S.tagRules = (r.tagRules && r.tagRules.rules) || []; S._at = {}; S.wikiPages = r.wikiPages || {}; S.yomi = r.yomi || {}; S.lastImport = r.lastImport || '';
   S.hasDmm = !!r.hasDmm; S.urls = r.searchUrls || {}; S.urls.unext = 'https://app.hnext.jp/search?freeword={q}'; // H-NEXTの検索ページ
 }
 
@@ -197,7 +200,7 @@ function update(id, patch) {
 }
 
 /* ===== 絞り込み ===== */
-var NAV_TOP = [['all', 'すべて'], ['appFav', '★ お気に入り'], ['series', 'シリーズ'], ['performers', '出演者']];
+var NAV_TOP = [['all', 'すべて'], ['appFav', '★ お気に入り'], ['history', '視聴履歴'], ['series', 'シリーズ'], ['performers', '出演者']];
 var NAV_F = [['bought', '購入済み すべて'], ['mylist', 'マイリスト'], ['fav', 'お気に入り']];
 var NAV_U = [['bought', '購入済み'], ['mylist', 'マイリスト（見放題）']];
 function baseItems(v) {
@@ -210,6 +213,7 @@ function baseItems(v) {
   if (v.t === 'seriesOne') return a.filter(function (i) { return seriesOf(i) === v.name; });
   if (v.t === 'noActor') return a.filter(function (i) { return !i.actresses; });
   if (v.t === 'tag') return a.filter(function (i) { return allTags(i).indexOf(v.name) >= 0; });
+  if (v.t === 'history') return a.filter(function (i) { return !!i.playedAt; });
   if (v.t === 'soon') return a.filter(function (i) { var d = daysLeft(i); return d !== null && d <= 7; });
   return a;
 }
@@ -297,7 +301,7 @@ function mobileNav() {
       var cls = (seg === k ? 'on ' : '') + (k === 'FANZA' ? 'F' : k === 'UNEXT' ? 'U' : '');
       return '<button class="' + cls + '" data-act="seg" data-k="' + k + '">' + (k === 'all' ? 'すべて' : svcName(k)) + '</button>';
     }).join('') + '</div><div class="chiprow">';
-  var list = seg === 'all' ? [[{ t: 'all' }, 'すべて'], [{ t: 'appFav' }, '★ お気に入り']]
+  var list = seg === 'all' ? [[{ t: 'all' }, 'すべて'], [{ t: 'appFav' }, '★ お気に入り'], [{ t: 'history' }, '視聴履歴']]
     : (seg === 'FANZA' ? NAV_F : NAV_U).map(function (n) { return [{ t: 'svc', s: seg, f: n[0] }, n[1]]; });
   h += list.map(function (x) {
     return '<button class="' + (sameView(S.view, x[0]) ? 'on' : '') + '" data-act="view" data-v="' + esc(JSON.stringify(x[0])) + '">' + esc(x[1]) + '</button>';
@@ -312,7 +316,7 @@ function viewTitle() {
     var n = (v.s === 'FANZA' ? NAV_F : NAV_U).filter(function (x) { return x[0] === v.f; })[0];
     return svcName(v.s) + ' ' + (n ? n[1] : '');
   }
-  return { all: 'すべての作品', appFav: '★ お気に入り', watched: '視聴済み', performer: v.name, seriesOne: v.name, tag: 'タグ：' + v.name, noActor: '出演者が未登録の作品', soon: 'まもなく配信終了' }[v.t] || '';
+  return { all: 'すべての作品', appFav: '★ お気に入り', history: '視聴履歴', watched: '視聴済み', performer: v.name, seriesOne: v.name, tag: 'タグ：' + v.name, noActor: '出演者が未登録の作品', soon: 'まもなく配信終了' }[v.t] || '';
 }
 function render() {
   renderSide(); renderTabs();
@@ -321,6 +325,7 @@ function render() {
   if (t === 'performers' || t === 'series') { S.selMode = false; S.sel = {}; renderBulkBar(); }
   if (t === 'performers') return renderPerformers();
   if (t === 'series') return renderSeries();
+  if (t === 'history') return renderHistory();
   renderList();
 }
 function topBar(title, placeholder, extra) {
@@ -372,6 +377,7 @@ function renderList() {
       '<button class="btn ghost" data-act="search" data-kind="unext" data-q="' + esc(v.name) + '">U-NEXTで探す</button>' +
       '<button class="btn ghost" data-act="view" data-v="' + esc(JSON.stringify({ t: 'performers' })) + '">出演者一覧に戻る</button>' +
       '<button class="btn ghost" data-act="setwiki" data-name="' + esc(v.name) + '">' + ((S.wikiPages || {})[v.name] ? 'wikiページ：登録済み' : 'wikiページを設定') + '</button>' +
+      '<button class="btn ghost" data-act="setyomi" data-name="' + esc(v.name) + '">ふりがな：' + esc(toHira(yomiOf(v.name)) || '未設定') + '</button>' +
       '<button class="btn ghost" data-act="renperf" data-name="' + esc(v.name) + '">名前を変更</button>' +
       '<button class="btn ghost danger" data-act="delperf" data-name="' + esc(v.name) + '">出演者を削除</button></div>';
   }
@@ -544,6 +550,90 @@ function bindTop() {
   if (ss) ss.setAttribute('data-bound', '1');
 }
 
+/* ===== 視聴履歴 ===== */
+function recordPlay(id) {
+  var it = getItem(id); if (!it) return;
+  it.playedAt = new Date().toISOString(); it.playCount = (it.playCount || 0) + 1;
+  call('apiPlayed', S.pin, id).catch(function () {});
+}
+function dayLabel(d) {
+  var t = new Date(); t.setHours(0, 0, 0, 0);
+  var x = new Date(d); x.setHours(0, 0, 0, 0);
+  var diff = Math.round((t - x) / 86400000);
+  if (diff === 0) return '今日';
+  if (diff === 1) return '昨日';
+  return (x.getFullYear() !== t.getFullYear() ? x.getFullYear() + '年' : '') + (x.getMonth() + 1) + '月' + x.getDate() + '日';
+}
+function renderHistory() {
+  var list = baseItems({ t: 'history' }).filter(function (i) { return matchQ(i, S.q); })
+    .sort(function (a, b) { return String(b.playedAt).localeCompare(String(a.playedAt)); });
+  var h = mobileNav() + topBar('視聴履歴', 'タイトル・出演者で検索', '');
+  if (!list.length) {
+    h += '<div class="empty">' + (S.q ? '見つかりませんでした' : 'まだ履歴がありません。作品の詳細画面で「再生」を押すと、ここに記録されます。') + '</div>';
+  } else {
+    var last = '';
+    list.forEach(function (i) {
+      var d = new Date(i.playedAt), lab = dayLabel(d);
+      if (lab !== last) { h += (last ? '</div>' : '') + '<h2 class="hday">' + esc(lab) + '</h2><div class="hlist">'; last = lab; }
+      var tm = ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+      h += '<div class="hrow">' +
+        '<button class="hthumb" data-act="open" data-id="' + esc(i.id) + '" aria-label="' + esc(i.title || '作品') + 'の詳細" style="background:' + tone(i.id) + '">' + (i.thumb ? '<img loading="lazy" src="' + esc(i.thumb) + '" alt="" referrerpolicy="no-referrer">' : '') + '</button>' +
+        '<button class="hbody" data-act="open" data-id="' + esc(i.id) + '"><span class="htitle">' + esc(shortTitle(i.title)) + '</span>' +
+        '<span class="hmeta">' + tm + '　' + svcName(i.service) + (i.playCount > 1 ? '　' + i.playCount + '回目' : '') + (i.actresses ? '　' + esc(splitNames(i.actresses).join('・')) : '') + '</span></button>' +
+        '<button class="hdel" data-act="unplay" data-id="' + esc(i.id) + '" aria-label="履歴から消す">×</button></div>';
+    });
+    h += '</div>';
+  }
+  paintMain(h);
+  bindTop();
+}
+
+/* ===== 出演者の五十音タブ ===== */
+var PTABS = [['all', 'すべて'], ['fav', '★'], ['a', 'あ'], ['ka', 'か'], ['sa', 'さ'], ['ta', 'た'], ['na', 'な'], ['ha', 'は'], ['ma', 'ま'], ['ya', 'や'], ['ra', 'ら'], ['wa', 'わ'], ['etc', '英数・他']];
+var KANA_ROWS = { a: 'アイウエオァィゥェォヴ', ka: 'カキクケコヵヶ', sa: 'サシスセソ', ta: 'タチツテトッ', na: 'ナニヌネノ', ha: 'ハヒフヘホ', ma: 'マミムメモ', ya: 'ヤユヨャュョ', ra: 'ラリルレロ', wa: 'ワヲンヮ' };
+function toKata(s) { return String(s || '').replace(/[ぁ-ゖ]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) + 0x60); }); }
+function toHira(s) { return String(s || '').replace(/[ァ-ヶ]/g, function (c) { return c === 'ヴ' || c === 'ヵ' || c === 'ヶ' ? c : String.fromCharCode(c.charCodeAt(0) - 0x60); }); }
+function isKanaName(n) { return /^[ぁ-ゖァ-ヺー・･\s　]+$/.test(n); }
+function yomiOf(name) {
+  if (S.yomi && S.yomi[name]) return S.yomi[name];
+  if (isKanaName(name)) return toKata(name);
+  return '';
+}
+function kanaRow(y) {
+  var c = toKata(String(y || '').replace(/^[\s　・]+/, '')).charAt(0);
+  if (!c) return 'etc';
+  c = c.normalize('NFD').charAt(0); // ガ→カ、パ→ハ
+  for (var k in KANA_ROWS) if (KANA_ROWS[k].indexOf(c) >= 0) return k;
+  return 'etc';
+}
+// ふりがなが無い出演者（漢字を含む名前）に、辞書で読み方を推測して付ける（1回だけ・新しい人だけ）
+function ensureYomi() {
+  if (S._yomiBusy || S._yomiDone) return;
+  var need = performers().map(function (p) { return p.name; }).filter(function (n) { return !(S.yomi || {})[n] && !isKanaName(n) && /[^\x00-\x7F]/.test(n); });
+  if (!need.length) { S._yomiDone = true; return; }
+  S._yomiBusy = true;
+  var base = 'https://jab-oita-dev-design.github.io/ak-assets/kuromoji/';
+  var done = function () { S._yomiBusy = false; S._yomiDone = true; if (S.view.t === 'performers') render(); };
+  var go = function () {
+    window.kuromoji.builder({ dicPath: base + 'dict/' }).build(function (err, tk) {
+      if (err || !tk) { done(); return; }
+      var map = {};
+      need.forEach(function (n) {
+        var y = tk.tokenize(n).map(function (t) { return t.reading && t.reading !== '*' ? t.reading : t.surface_form; }).join('');
+        y = toKata(y).replace(/\s+/g, '');
+        if (y) { map[n] = y; S.yomi[n] = y; }
+      });
+      if (Object.keys(map).length) call('apiSetYomi', S.pin, map).catch(function () {});
+      done();
+    });
+  };
+  if (window.kuromoji) { go(); return; }
+  var sc = document.createElement('script');
+  sc.src = base + 'kuromoji.js';
+  sc.onload = go; sc.onerror = done;
+  document.head.appendChild(sc);
+}
+
 /* ===== 出演者 ===== */
 function performers() {
   var map = {};
@@ -569,9 +659,18 @@ function faceFor(name) {
   return (solo || any || {}).thumb || '';
 }
 function renderPerformers() {
-  var list = performers().filter(function (p) { return !S.q || p.name.toLowerCase().indexOf(S.q.toLowerCase()) >= 0; });
+  ensureYomi();
+  var all = performers();
+  var tab = S.q ? 'all' : (S.ptab || 'all');
+  var list = all.filter(function (p) {
+    if (S.q) return p.name.toLowerCase().indexOf(S.q.toLowerCase()) >= 0;
+    if (tab === 'all') return true;
+    if (tab === 'fav') return S.favP.indexOf(p.name) >= 0;
+    return kanaRow(yomiOf(p.name)) === tab;
+  });
   var sort = S.psort || 'count';
   list.sort(function (a, b) {
+    if (tab !== 'all') return yomiOf(a.name).localeCompare(yomiOf(b.name), 'ja') || a.name.localeCompare(b.name, 'ja'); // 五十音タブの中はふりがな順
     var fa = S.favP.indexOf(a.name) >= 0, fb = S.favP.indexOf(b.name) >= 0;
     if (fa !== fb) return fa ? -1 : 1;
     if (sort === 'name') return a.name.localeCompare(b.name, 'ja');
@@ -579,6 +678,11 @@ function renderPerformers() {
   });
   var sel = '<select id="psort" class="inp" aria-label="並び替え"><option value="count"' + (sort === 'count' ? ' selected' : '') + '>作品数が多い順</option><option value="name"' + (sort === 'name' ? ' selected' : '') + '>名前順</option></select>';
   var h = topBar('出演者', '出演者名で検索', sel);
+  h += '<div class="ptabs" role="tablist" aria-label="五十音">' + PTABS.map(function (k) {
+    var n = k[0] === 'all' ? all.length : k[0] === 'fav' ? all.filter(function (p) { return S.favP.indexOf(p.name) >= 0; }).length : all.filter(function (p) { return kanaRow(yomiOf(p.name)) === k[0]; }).length;
+    return '<button class="ptab' + (tab === k[0] ? ' on' : '') + (n ? '' : ' none') + '" role="tab" aria-selected="' + (tab === k[0]) + '" data-act="ptab" data-k="' + k[0] + '">' + esc(k[1]) + '</button>';
+  }).join('') + '</div>';
+  if (S._yomiBusy) h += '<p class="pnote">ふりがなを準備しています…（初回だけ少し時間がかかります）</p>';
   var none = count({ t: 'noActor' });
   if (none) h += '<div class="banner yel"><span>出演者が未登録の作品が ' + none + '件 あります。品番で総合wikiを検索できます</span><button data-act="view" data-v="' + esc(JSON.stringify({ t: 'noActor' })) + '">未登録の作品を見る</button></div>';
   if (!list.length) {
@@ -1065,10 +1169,27 @@ document.addEventListener('click', function (e) {
       // タイトル全文で検索するので、シリーズものでも1本に絞り込めます
       if (p.service === 'FANZA') openUrl(fanzaSearchUrl(p.title, 0));
       else openUrl(p.url);
+      recordPlay(id);
       break;
     case 'playshort':
       var ps = getItem(id);
       openUrl(fanzaSearchUrl(ps.title, 30));
+      recordPlay(id);
+      break;
+    case 'unplay':
+      var up = getItem(id); if (!up) break;
+      up.playedAt = ''; up.playCount = 0; render();
+      call('apiClearPlayed', S.pin, id).then(function (r) { toast(r.ok ? '履歴から消しました' : (r.error || '消せませんでした')); }).catch(function () { toast('消せませんでした'); });
+      break;
+    case 'ptab': S.ptab = el.getAttribute('data-k'); render(); window.scrollTo(0, 0); break;
+    case 'setyomi':
+      var yn = el.getAttribute('data-name');
+      var yv = window.prompt(yn + ' のふりがな（ひらがな・カタカナ）', toHira(yomiOf(yn)));
+      if (yv === null) break;
+      yv = toKata(yv.trim());
+      var ym = {}; ym[yn] = yv; S.yomi[yn] = yv; if (!yv) delete S.yomi[yn];
+      render();
+      call('apiSetYomi', S.pin, ym).then(function (r) { toast(r.ok ? 'ふりがなを保存しました' : (r.error || '保存できませんでした')); }).catch(function () { toast('保存できませんでした'); });
       break;
     case 'qclear':
       var qi = $('q'); if (!qi) break;

@@ -36,7 +36,7 @@ const ENRICH_LIMIT = 40;
 const SHEET_NAME = 'items';
 const COLS = ['id', 'service', 'cid', 'title', 'url', 'thumb', 'lists', 'addedAt', 'updatedAt',
   'actresses', 'maker', 'series', 'releaseDate', 'endDate', 'watched', 'appFav', 'tags', 'memo',
-  'seriesManual', 'enriched', 'deleted', 'code', 'genres'];
+  'seriesManual', 'enriched', 'deleted', 'code', 'genres', 'playedAt', 'playCount'];
 const EDITABLE = ['watched', 'appFav', 'tags', 'memo', 'seriesManual', 'actresses'];
 
 const LIST_LABELS = {
@@ -95,6 +95,9 @@ function api_(body) {
     case 'bulkDelete': return apiBulkDelete(pin, body.ids);
     case 'setWikiPage': return apiSetWikiPage(pin, body.name, body.page);
     case 'wikiFind': return apiWikiFind(pin, body.title, body.code);
+    case 'played': return apiPlayed(pin, body.id, false);
+    case 'clearPlayed': return apiPlayed(pin, body.id, true);
+    case 'setYomi': return apiSetYomi(pin, body.map);
     default: return { ok: false, error: '不明な操作です' };
   }
 }
@@ -374,6 +377,7 @@ function apiGetAll(pin) {
     faces: jsonProp_('PERF_FACES'),
     tagRules: jsonProp_('TAG_RULES'),
     wikiPages: jsonProp_('WIKI_PAGES'),
+    yomi: readYomi_(),
     lastImport: props.getProperty('LAST_IMPORT') || '',
     hasDmm: hasDmmKeys_(),
     searchUrls: SEARCH_URLS
@@ -516,6 +520,61 @@ function apiSetFace(pin, name, id) {
   return { ok: true, faces: faces };
 }
 
+/* ---------- 視聴履歴（再生ボタンを押した日時と回数） ---------- */
+function apiPlayed(pin, id, clear) {
+  const ng = checkPin_(pin);
+  if (ng) return ng;
+  const lock = L_();
+  lock.waitLock(30000);
+  try {
+    const sheet = getSheet_();
+    const rows = readRows_(sheet);
+    const i = rows.findIndex(function (r) { return r.id === id; });
+    if (i < 0) return { ok: false, error: '作品が見つかりません' };
+    if (clear) { rows[i].playedAt = ''; rows[i].playCount = ''; }
+    else { rows[i].playedAt = new Date().toISOString(); rows[i].playCount = String(Number(rows[i].playCount || 0) + 1); }
+    writeRow_(sheet, i, rows[i]);
+    return { ok: true, item: toClient_(rows[i]) };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/* ---------- 出演者のふりがな（五十音タブ用。「yomi」シートに保存） ---------- */
+function yomiSheet_() {
+  const ss = S_();
+  let sh = ss.getSheetByName('yomi');
+  if (!sh) { sh = ss.insertSheet('yomi'); sh.getRange(1, 1, 1, 2).setValues([['name', 'yomi']]).setFontWeight('bold'); sh.setFrozenRows(1); }
+  return sh;
+}
+function readYomi_() {
+  const sh = yomiSheet_(), last = sh.getLastRow(), map = {};
+  if (last < 2) return map;
+  sh.getRange(2, 1, last - 1, 2).getValues().forEach(function (v) { if (v[0] && v[1]) map[String(v[0])] = String(v[1]); });
+  return map;
+}
+// ch：{名前: ふりがな}。ふりがなが空なら、その名前を消す
+function writeYomi_(ch) {
+  const map = readYomi_();
+  Object.keys(ch).forEach(function (k) { if (ch[k]) map[k] = ch[k]; else delete map[k]; });
+  const sh = yomiSheet_(), keys = Object.keys(map);
+  if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, 2).clearContent();
+  if (keys.length) { const r = sh.getRange(2, 1, keys.length, 2); r.setNumberFormat('@'); r.setValues(keys.map(function (k) { return [k, map[k]]; })); }
+  return map;
+}
+function apiSetYomi(pin, map) {
+  const ng = checkPin_(pin);
+  if (ng) return ng;
+  const ch = {};
+  Object.keys(map || {}).slice(0, 2000).forEach(function (k) {
+    const name = String(k).trim().slice(0, 100);
+    if (name) ch[name] = String(map[k] || '').trim().slice(0, 100);
+  });
+  const lock = L_();
+  lock.waitLock(30000);
+  try { return { ok: true, yomi: writeYomi_(ch) }; } finally { lock.releaseLock(); }
+}
+
 /* ---------- 自動タグのルール（判定は画面側で行う） ---------- */
 function apiSetTagRules(pin, data) {
   const ng = checkPin_(pin);
@@ -603,6 +662,8 @@ function apiRenamePerformer(pin, from, to) {
   if (fk >= 0) { fav.splice(fk, 1); if (to && fav.indexOf(to) < 0) fav.push(to); props.setProperty('FAV_PERFORMERS', JSON.stringify(fav)); }
   const faces = jsonProp_('PERF_FACES');
   if (faces[from]) { if (to && !faces[to]) faces[to] = faces[from]; delete faces[from]; props.setProperty('PERF_FACES', JSON.stringify(faces)); }
+  const ym = readYomi_();
+  if (ym[from]) { const ch = {}; if (to && !ym[to]) ch[to] = ym[from]; ch[from] = ''; writeYomi_(ch); }
   const wp = jsonProp_('WIKI_PAGES');
   if (wp[from]) { if (to && !wp[to]) wp[to] = wp[from]; delete wp[from]; props.setProperty('WIKI_PAGES', JSON.stringify(wp)); }
   const map = jsonProp_('FOLDER_MAP');
@@ -827,7 +888,8 @@ function toClient_(r) {
     lists: splitList_(r.lists), addedAt: r.addedAt, actresses: r.actresses, maker: r.maker,
     series: r.series, releaseDate: r.releaseDate, endDate: r.endDate,
     watched: r.watched === '1', appFav: r.appFav === '1', tags: r.tags, memo: r.memo,
-    seriesManual: r.seriesManual, code: r.code, genres: r.genres
+    seriesManual: r.seriesManual, code: r.code, genres: r.genres,
+    playedAt: r.playedAt, playCount: Number(r.playCount || 0)
   };
 }
 
