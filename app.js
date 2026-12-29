@@ -608,6 +608,8 @@ function kanaRow(y) {
 }
 // ふりがなが無い出演者（漢字を含む名前）に、辞書で読み方を推測して付ける（1回だけ・新しい人だけ）
 function ensureYomi() {
+  // 端末で辞書を読み込むと重くて画面が固まるため、自動では行わない（ふりがなは保存済みのものを使う）
+  if (!S._yomiManual) return;
   if (S._yomiBusy || S._yomiDone) return;
   var need = performers().map(function (p) { return p.name; }).filter(function (n) { return !(S.yomi || {})[n] && !isKanaName(n) && /[^\x00-\x7F]/.test(n); });
   if (!need.length) { S._yomiDone = true; return; }
