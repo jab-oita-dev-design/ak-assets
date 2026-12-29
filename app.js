@@ -680,10 +680,11 @@ function renderPerformers() {
   });
   var sel = '<select id="psort" class="inp" aria-label="並び替え"><option value="count"' + (sort === 'count' ? ' selected' : '') + '>作品数が多い順</option><option value="name"' + (sort === 'name' ? ' selected' : '') + '>名前順</option></select>';
   var h = topBar('出演者', '出演者名で検索', sel);
-  h += '<div class="ptabs" role="tablist" aria-label="五十音">' + PTABS.map(function (k) {
+  // 五十音タブは検索欄と同じく、上に固定（スクロールしても付いてくる）
+  h = h.slice(0, -6) + '<div class="ptabs" role="tablist" aria-label="五十音">' + PTABS.map(function (k) {
     var n = k[0] === 'all' ? all.length : k[0] === 'fav' ? all.filter(function (p) { return S.favP.indexOf(p.name) >= 0; }).length : all.filter(function (p) { return kanaRow(yomiOf(p.name)) === k[0]; }).length;
     return '<button class="ptab' + (tab === k[0] ? ' on' : '') + (n ? '' : ' none') + '" role="tab" aria-selected="' + (tab === k[0]) + '" data-act="ptab" data-k="' + k[0] + '">' + esc(k[1]) + '</button>';
-  }).join('') + '</div>';
+  }).join('') + '</div></div>';
   if (S._yomiBusy) h += '<p class="pnote">ふりがなを準備しています…（初回だけ少し時間がかかります）</p>';
   var none = count({ t: 'noActor' });
   if (!list.length) {

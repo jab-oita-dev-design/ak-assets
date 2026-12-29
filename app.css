@@ -266,3 +266,4 @@ textarea.inp{height:auto;padding:12px 14px;resize:vertical;width:100%}
 .hmeta{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .hdel{flex-shrink:0;width:40px;height:40px;border:0;border-radius:20px;background:transparent;color:var(--muted);font-size:20px}
 @media (max-width:600px){.hthumb{width:88px}}
+.top .ptabs{order:9;flex-basis:100%;width:100%;margin:2px 0 -4px;padding:2px 0 2px}
