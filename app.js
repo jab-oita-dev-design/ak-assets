@@ -682,6 +682,7 @@ function renderPerformers() {
     var n = k[0] === 'all' ? all.length : k[0] === 'fav' ? all.filter(function (p) { return S.favP.indexOf(p.name) >= 0; }).length : all.filter(function (p) { return kanaRow(yomiOf(p.name)) === k[0]; }).length;
     return '<button class="ptab' + (tab === k[0] ? ' on' : '') + (n ? '' : ' none') + '" role="tab" aria-selected="' + (tab === k[0]) + '" data-act="ptab" data-k="' + k[0] + '">' + esc(k[1]) + '</button>';
   }).join('') + '</div>';
+  if (S._yomiBusy) h += '<p class="pnote">ふりがなを準備しています…（初回だけ少し時間がかかります）</p>';
   var none = count({ t: 'noActor' });
   if (!list.length) {
     h += '<div class="empty">' + (S.q ? '見つかりませんでした' : '出演者の情報がまだありません。DMMのAPIを設定するか、作品の詳細画面から追加してください。') + '</div>';
@@ -695,8 +696,7 @@ function renderPerformers() {
         '<span class="psub">作品 ' + p.count + '本　' + mix + '</span></span></button>';
     }).join('') + '</div>';
   }
-  // お知らせは一覧の一番下に
-  if (S._yomiBusy) h += '<p class="pnote" style="margin-top:16px">ふりがなを準備しています…（初回だけ少し時間がかかります）</p>';
+  // 未登録のお知らせは一覧の一番下に
   if (none) h += '<div class="banner yel" style="margin-top:16px"><span>出演者が未登録の作品が ' + none + '件 あります。品番で総合wikiを検索できます</span><button data-act="view" data-v="' + esc(JSON.stringify({ t: 'noActor' })) + '">未登録の作品を見る</button></div>';
   paintMain(h);
   bindTop();
